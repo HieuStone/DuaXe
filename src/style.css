@@ -1,0 +1,1100 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1b1d3a;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+#app canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.hud-top {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100% - 160px);
+  gap: 8px;
+  align-items: center;
+}
+
+.pill {
+  background: rgba(20, 22, 50, 0.65);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill.btn {
+  pointer-events: auto;
+  cursor: pointer;
+  font-size: 18px;
+  padding: 6px 12px;
+}
+
+#minimap {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  width: 140px;
+  height: 140px;
+  background: rgba(20, 22, 50, 0.45);
+  border-radius: 16px;
+}
+
+#speedo {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+#speedVal {
+  font-size: 44px;
+  font-weight: 900;
+  font-style: italic;
+  font-variant-numeric: tabular-nums;
+}
+
+#speedo small {
+  font-weight: 800;
+  margin-left: 4px;
+  opacity: 0.8;
+}
+
+#driftMeter {
+  width: 160px;
+  height: 10px;
+  margin: 0 auto 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+#driftMeter.on {
+  opacity: 1;
+}
+
+#driftFill {
+  height: 100%;
+  width: 0%;
+  background: #ccc;
+}
+
+/* ---------- Center messages ---------- */
+#centerMsg {
+  position: fixed;
+  top: 32%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: clamp(48px, 14vmin, 120px);
+  font-weight: 900;
+  font-style: italic;
+  color: #ffe14d;
+  -webkit-text-stroke: 3px #3a1d6e;
+  text-shadow: 0 6px 0 #3a1d6e;
+  pointer-events: none;
+}
+
+#centerMsg.pop {
+  animation: pop 0.6s ease-out;
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+  40% {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+#wrongWay {
+  position: fixed;
+  top: 20%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ff3b3b;
+  padding: 8px 20px;
+  border-radius: 12px;
+  font-weight: 900;
+  font-size: 22px;
+  animation: blink 0.6s infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+
+#help {
+  position: fixed;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  background: rgba(20, 22, 50, 0.6);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 0.6s;
+}
+
+body.touch #help {
+  display: none;
+}
+
+/* ---------- Touch controls ---------- */
+#touch {
+  display: none;
+}
+
+body.touch #touch {
+  display: block;
+}
+
+#steerPad {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(42vw, 260px);
+  height: 110px;
+  display: flex;
+  gap: 8px;
+}
+
+#steerPad .half,
+.tbtn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  color: #fff;
+  font-size: 34px;
+  font-weight: 900;
+  transition: transform 0.05s, background 0.05s;
+}
+
+#steerPad .half.pressed,
+.tbtn.pressed {
+  background: rgba(255, 225, 77, 0.55);
+  transform: scale(0.94);
+}
+
+.touch-right {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.tbtn {
+  font-family: inherit;
+  padding: 0;
+}
+
+.tbtn.big {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  font-size: 22px;
+  background: rgba(211, 107, 255, 0.35);
+}
+
+.tbtn.small {
+  width: 78px;
+  height: 64px;
+  font-size: 15px;
+}
+
+#rotateHint {
+  display: none;
+}
+
+@media (orientation: portrait) {
+  body.touch #rotateHint {
+    display: block;
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(20, 22, 50, 0.7);
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 14px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  #minimap {
+    top: 60px;
+    width: 100px;
+    height: 100px;
+  }
+}
+
+@media (max-height: 450px) {
+  #minimap {
+    width: 100px;
+    height: 100px;
+  }
+  #speedVal {
+    font-size: 34px;
+  }
+  .pill {
+    font-size: 15px;
+    padding: 4px 10px;
+  }
+}
+
+/* ---------- Finish ---------- */
+#finish {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 30, 0.55);
+}
+
+#finish .card {
+  background: #2b2f6b;
+  border: 4px solid #ffe14d;
+  border-radius: 24px;
+  padding: 20px 28px;
+  min-width: 280px;
+  text-align: center;
+}
+
+#finish h1 {
+  margin: 0 0 14px;
+  color: #ffe14d;
+  font-style: italic;
+}
+
+#finish .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 6px 0;
+  font-size: 17px;
+}
+
+#finNew {
+  margin-top: 8px;
+  color: #7dff8a;
+  font-weight: 900;
+}
+
+#btnRestart {
+  margin-top: 16px;
+  font: inherit;
+  font-weight: 900;
+  font-size: 20px;
+  padding: 12px 36px;
+  border-radius: 999px;
+  border: none;
+  background: #ffe14d;
+  color: #3a1d6e;
+  cursor: pointer;
+}
+
+.fin-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+#btnChange.secondary {
+  margin-top: 16px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 16px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  border: 3px solid #ffe14d;
+  background: transparent;
+  color: #ffe14d;
+  cursor: pointer;
+}
+
+/* ---------- Chọn tay đua ---------- */
+body.selecting #hud,
+body.selecting #touch,
+body.selecting #help,
+body.selecting #rotateHint {
+  display: none !important;
+}
+
+#select {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: max(14px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+#select .logo {
+  margin: 0;
+  font-size: clamp(28px, 7vmin, 56px);
+  font-weight: 900;
+  font-style: italic;
+  color: #ffe14d;
+  -webkit-text-stroke: 2px #3a1d6e;
+  text-shadow: 0 5px 0 #3a1d6e;
+  text-align: center;
+}
+
+.select-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  max-width: 100%;
+}
+
+#charName {
+  font-size: 24px;
+  font-weight: 900;
+  background: rgba(20, 22, 50, 0.6);
+  padding: 4px 18px;
+  border-radius: 999px;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+#charList {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.char-btn {
+  width: 64px;
+  height: 64px;
+  font-size: 34px;
+  border-radius: 18px;
+  border: 3px solid rgba(255, 255, 255, 0.5);
+  background: rgba(20, 22, 50, 0.6);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.1s;
+}
+
+.char-btn.active {
+  border-color: #ffe14d;
+  background: rgba(255, 225, 77, 0.35);
+  transform: scale(1.12);
+}
+
+#btnStart {
+  font: inherit;
+  font-weight: 900;
+  font-size: 22px;
+  padding: 12px 44px;
+  border-radius: 999px;
+  border: none;
+  background: #ffe14d;
+  color: #3a1d6e;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #b89a10;
+}
+
+@media (max-height: 450px) {
+  .char-btn {
+    width: 52px;
+    height: 52px;
+    font-size: 28px;
+  }
+  #charName {
+    font-size: 20px;
+  }
+  #btnStart {
+    font-size: 18px;
+    padding: 9px 36px;
+  }
+}
+
+#pos {
+  background: rgba(255, 225, 77, 0.9);
+  color: #3a1d6e;
+  border-color: #fff;
+}
+
+/* ---------- Menu online / phòng chờ ---------- */
+.menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+}
+
+.menu-actions input {
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px; /* >=16px để iOS không tự phóng to */
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  background: rgba(20, 22, 50, 0.75);
+  color: #fff;
+  width: 150px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#codeInput {
+  width: 110px;
+  text-align: center;
+  letter-spacing: 3px;
+}
+
+.join {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.act {
+  font: inherit;
+  font-weight: 900;
+  font-size: 17px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  border: none;
+  background: #ffe14d;
+  color: #3a1d6e;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #b89a10;
+}
+
+.act.alt {
+  background: #4fc3ff;
+  box-shadow: 0 4px 0 #1d7fb0;
+}
+
+.act.ghost {
+  background: rgba(20, 22, 50, 0.7);
+  color: #fff;
+  box-shadow: none;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+}
+
+.act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#btnStart {
+  /* ghi đè style cũ của nút BẮT ĐẦU */
+  font-size: 17px;
+  padding: 11px 22px;
+}
+
+body.in-lobby #select .logo {
+  display: none;
+}
+
+#lobbyPanel {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  background: rgba(20, 22, 50, 0.78);
+  border: 3px solid #ffe14d;
+  border-radius: 18px;
+  padding: 10px 14px;
+  min-width: 220px;
+  max-width: min(320px, 46vw);
+  pointer-events: auto;
+}
+
+.room-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.room-code b {
+  font-size: 30px;
+  letter-spacing: 4px;
+  color: #ffe14d;
+}
+
+.mini {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+
+#playerList {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 700;
+  max-height: 34vh;
+  overflow: auto;
+}
+
+#playerList li {
+  padding: 3px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#playerList li.me {
+  color: #7dff8a;
+}
+
+#lobbyStatus {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+#toast {
+  position: fixed;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ff4d5a;
+  color: #fff;
+  font-weight: 800;
+  padding: 10px 20px;
+  border-radius: 14px;
+  z-index: 20;
+  pointer-events: none;
+  text-align: center;
+}
+
+/* Nhãn tên trên đầu xe khác */
+#labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.name-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 22, 50, 0.7);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+body.selecting #labels {
+  display: none;
+}
+
+/* Bảng kết quả */
+#finish .card {
+  max-height: 92vh;
+  max-height: 92dvh;
+  overflow: auto;
+}
+
+#finResults {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 15px;
+}
+
+#finResults li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+#finResults li.me {
+  background: rgba(255, 225, 77, 0.2);
+}
+
+#finResults li .t {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+@media (max-height: 450px) {
+  .act {
+    font-size: 15px;
+    padding: 8px 16px;
+  }
+  .menu-actions input {
+    padding: 7px 12px;
+  }
+  .room-code b {
+    font-size: 24px;
+  }
+  #finish .row {
+    padding: 2px 0;
+    font-size: 15px;
+  }
+}
+
+body.in-lobby .select-bottom {
+  margin-top: auto;
+}
+
+/* ---------- Vật phẩm ---------- */
+#itemSlot {
+  position: absolute;
+  top: max(64px, calc(env(safe-area-inset-top) + 54px));
+  left: max(12px, env(safe-area-inset-left));
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  border: 4px solid #ffe14d;
+  background: rgba(20, 22, 50, 0.7);
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0;
+  font-size: 42px;
+  line-height: 1;
+  color: #fff;
+}
+
+#itemSlot.empty {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+#itemSlot.rolling #itemIcon {
+  animation: wobble 0.12s infinite alternate;
+}
+
+#itemSlot.ready {
+  animation: glow 0.6s infinite alternate;
+}
+
+#itemSlot .key {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  font-size: 12px;
+  font-weight: 900;
+  opacity: 0.7;
+}
+
+body.touch #itemSlot .key {
+  display: none;
+}
+
+@keyframes wobble {
+  from { display: inline-block; transform: scale(0.85) rotate(-10deg); }
+  to { display: inline-block; transform: scale(1.1) rotate(10deg); }
+}
+
+@keyframes glow {
+  from { box-shadow: 0 0 0 0 rgba(255, 225, 77, 0.8); }
+  to { box-shadow: 0 0 18px 6px rgba(255, 225, 77, 0.6); }
+}
+
+/* Trên điện thoại: ô vật phẩm là nút lớn phía trên nút DRIFT */
+body.touch #itemSlot {
+  top: auto;
+  left: auto;
+  right: max(30px, calc(env(safe-area-inset-right) + 18px));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 134px);
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+}
+
+/* Còi + emoji */
+#social {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  pointer-events: auto;
+}
+
+body.touch #social {
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 122px);
+}
+
+.soc {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(20, 22, 50, 0.6);
+  font-size: 24px;
+  padding: 0;
+  cursor: pointer;
+}
+
+#emotePicker {
+  display: flex;
+  gap: 4px;
+  background: rgba(20, 22, 50, 0.8);
+  border-radius: 999px;
+  padding: 4px 6px;
+}
+
+#emotePicker button {
+  font-size: 26px;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+/* Emoji nổi trên đầu xe */
+.name-tag .emo {
+  display: block;
+  text-align: center;
+  font-size: 34px;
+  line-height: 1.1;
+  animation: pop 0.4s ease-out;
+}
+
+.name-tag.emote-only {
+  background: none;
+}
+
+@media (max-height: 450px) {
+  #itemSlot {
+    width: 62px;
+    height: 62px;
+    font-size: 34px;
+  }
+  body.touch #itemSlot {
+    width: 70px;
+    height: 70px;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 128px);
+  }
+}
+
+#gateHint {
+  position: fixed;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 150px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(46, 204, 113, 0.92);
+  color: #fff;
+  padding: 8px 18px;
+  border-radius: 14px;
+  font-weight: 900;
+  font-size: 16px;
+  text-align: center;
+  pointer-events: none;
+  max-width: 90vw;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* ---------- Chế độ chơi ---------- */
+#modeList {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.mode-btn {
+  font: inherit;
+  font-weight: 800;
+  font-size: 15px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  background: rgba(20, 22, 50, 0.7);
+  color: #fff;
+  cursor: pointer;
+}
+
+.mode-btn span {
+  margin-right: 6px;
+}
+
+.mode-btn.active {
+  border-color: #ffe14d;
+  background: rgba(255, 225, 77, 0.3);
+}
+
+.mode-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#modeDesc {
+  font-size: 13px;
+  font-weight: 700;
+  background: rgba(20, 22, 50, 0.6);
+  padding: 3px 12px;
+  border-radius: 999px;
+  text-align: center;
+  max-width: 92vw;
+}
+
+#finish .card.arena .race-only {
+  display: none;
+}
+
+#bombWarn {
+  position: fixed;
+  top: 16%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ff3b3b;
+  color: #fff;
+  font-weight: 900;
+  font-size: 22px;
+  padding: 8px 20px;
+  border-radius: 14px;
+  pointer-events: none;
+  animation: blink 0.3s infinite alternate;
+  white-space: nowrap;
+}
+
+@media (max-height: 450px) {
+  .mode-btn {
+    font-size: 13px;
+    padding: 5px 10px;
+  }
+  #modeDesc {
+    display: none;
+  }
+}
+
+#trackList {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.track-btn {
+  font-size: 14px;
+  padding: 5px 12px;
+  border-color: rgba(159, 216, 255, 0.6);
+}
+
+#serverStatus {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(20, 22, 50, 0.65);
+  max-width: 92vw;
+  margin: 0 auto;
+}
+
+#serverStatus.ok {
+  color: #7dff8a;
+}
+
+#serverStatus.bad {
+  color: #fff;
+  background: rgba(255, 59, 59, 0.85);
+}
+
+/* ---------- Điện thoại: trái = rẽ trái/phải, phải = ga/lùi (+ drift, vật phẩm) ---------- */
+.touch-right {
+  display: block;
+  width: 230px;
+  height: 230px;
+  pointer-events: none;
+}
+
+.touch-right .tbtn {
+  position: absolute;
+  pointer-events: auto;
+  flex-direction: column;
+  line-height: 1;
+}
+
+.tbtn small {
+  font-size: 13px;
+  font-weight: 900;
+  margin-top: 2px;
+}
+
+.tbtn.gas {
+  right: 0;
+  bottom: 0;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  font-size: 40px;
+  background: rgba(46, 204, 113, 0.4);
+}
+
+.tbtn.back {
+  right: 124px;
+  bottom: 0;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  font-size: 30px;
+  background: rgba(255, 77, 90, 0.35);
+}
+
+.tbtn.drift {
+  right: 14px;
+  bottom: 124px;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  font-size: 17px;
+  background: rgba(211, 107, 255, 0.4);
+}
+
+/* ô vật phẩm nằm phía trên nút LÙI */
+body.touch #itemSlot {
+  right: calc(max(12px, env(safe-area-inset-right)) + 130px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 100px);
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+}
+
+@media (max-height: 450px) {
+  .touch-right {
+    width: 200px;
+    height: 200px;
+  }
+  .tbtn.gas {
+    width: 98px;
+    height: 98px;
+    font-size: 34px;
+  }
+  .tbtn.back {
+    right: 108px;
+    width: 76px;
+    height: 76px;
+    font-size: 26px;
+  }
+  .tbtn.drift {
+    right: 10px;
+    bottom: 108px;
+    width: 76px;
+    height: 76px;
+    font-size: 15px;
+  }
+  body.touch #itemSlot {
+    right: calc(max(12px, env(safe-area-inset-right)) + 112px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 92px);
+    width: 66px;
+    height: 66px;
+  }
+}
+
+/* Giữ ga tự động: vòng sáng chạy 1s, rồi khoá */
+.tbtn.gas {
+  overflow: visible;
+}
+
+.tbtn.gas .lock {
+  display: none;
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 22px;
+  font-style: normal;
+}
+
+.tbtn.gas.charging {
+  animation: gasCharge 1s linear forwards;
+}
+
+@keyframes gasCharge {
+  from {
+    box-shadow: 0 0 0 0 rgba(255, 225, 77, 0);
+  }
+  to {
+    box-shadow: 0 0 0 10px rgba(255, 225, 77, 0.9);
+  }
+}
+
+.tbtn.gas.locked {
+  background: rgba(46, 204, 113, 0.85);
+  border-color: #ffe14d;
+  box-shadow: 0 0 0 6px rgba(255, 225, 77, 0.8);
+  transform: none;
+}
+
+.tbtn.gas.locked .lock {
+  display: block;
+}

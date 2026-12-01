@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1b1d3a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>" />
+    <title>Đua Xe Đồ Chơi</title>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud">
+      <div class="hud-top">
+        <div class="pill" id="pos">Hạng 4/4</div>
+        <div class="pill" id="lap">Vòng 1/3</div>
+        <div class="pill" id="time">00:00.00</div>
+        <button class="pill btn" id="btnMute" title="Bật/tắt âm thanh (M)">🔊</button>
+        <button class="pill btn" id="btnFullscreen" title="Toàn màn hình">⛶</button>
+      </div>
+      <canvas id="minimap" width="140" height="140"></canvas>
+      <button id="itemSlot" class="empty" title="Dùng vật phẩm (E)">
+        <span id="itemIcon"></span>
+        <small class="key">E</small>
+      </button>
+      <div id="social">
+        <button id="btnHorn" class="soc" title="Bấm còi (H)">📯</button>
+        <button id="btnEmote" class="soc" title="Emoji (phím 1-6)">😀</button>
+        <div id="emotePicker" class="hidden"></div>
+      </div>
+      <div id="speedo">
+        <div id="driftMeter"><div id="driftFill"></div></div>
+        <span id="speedVal">0</span><small>km/h</small>
+      </div>
+    </div>
+
+    <div id="centerMsg"></div>
+    <div id="wrongWay" class="hidden">⚠ NGƯỢC CHIỀU!</div>
+    <div id="gateHint" class="hidden"></div>
+    <div id="bombWarn" class="hidden"></div>
+
+    <div id="help">
+      ← → lái · ↑ ga · ↓ phanh/lùi · <b>SPACE</b> drift · <b>E</b> vật phẩm · <b>H</b> còi · <b>1-6</b> emoji
+      <br /><small>Giữ drift khi vào cua → tia lửa xanh → cam → tím → nhả ra để tăng tốc!</small>
+    </div>
+
+    <div id="touch">
+      <div id="steerPad">
+        <div class="half" id="padLeft">◀</div>
+        <div class="half" id="padRight">▶</div>
+      </div>
+      <div class="touch-right">
+        <button id="btnGas" class="tbtn gas">▲<small>GA</small><i class="lock">🔒</i></button>
+        <button id="btnBrake" class="tbtn back">▼<small>LÙI</small></button>
+        <button id="btnDrift" class="tbtn drift">DRIFT</button>
+      </div>
+    </div>
+
+    <div id="rotateHint">📱↻ Xoay ngang để chơi tốt hơn</div>
+
+    <div id="labels"></div>
+
+    <div id="select" class="hidden">
+      <h1 class="logo">ĐUA XE THÚ CƯNG</h1>
+      <div id="lobbyPanel" class="hidden">
+        <div class="room-code">
+          <span>Phòng</span> <b id="roomCode">----</b>
+          <button id="btnCopy" class="mini">📋 Mời bạn</button>
+        </div>
+        <ul id="playerList"></ul>
+        <div id="lobbyStatus"></div>
+      </div>
+      <div class="select-bottom">
+        <div id="modeList"></div>
+        <div id="modeDesc"></div>
+        <div id="trackList"></div>
+        <div id="charName"></div>
+        <div id="charList"></div>
+        <div class="menu-actions" id="menuActions">
+          <div id="serverStatus"></div>
+          <input id="nameInput" maxlength="16" placeholder="Tên của bạn" autocomplete="off" />
+          <button id="btnStart" class="act">CHƠI ĐƠN</button>
+          <button id="btnCreate" class="act alt">TẠO PHÒNG</button>
+          <span class="join">
+            <input id="codeInput" inputmode="numeric" maxlength="4" placeholder="Mã phòng" autocomplete="off" />
+            <button id="btnJoin" class="act alt">VÀO</button>
+          </span>
+        </div>
+        <div class="menu-actions hidden" id="lobbyActions">
+          <button id="btnLobbyStart" class="act">BẮT ĐẦU ĐUA</button>
+          <button id="btnLeave" class="act ghost">Rời phòng</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="hidden"></div>
+
+    <div id="finish" class="hidden">
+      <div class="card">
+        <h1 id="finTitle">🏁 VỀ ĐÍCH!</h1>
+        <div class="row"><span>Thứ hạng</span><b id="finPlace">-</b></div>
+        <div class="row"><span>Tổng thời gian</span><b id="finTotal">-</b></div>
+        <div class="row race-only"><span>Vòng nhanh nhất</span><b id="finBest">-</b></div>
+        <div class="row race-only"><span>Kỷ lục của bạn</span><b id="finRecord">-</b></div>
+        <div id="finNew" class="hidden">🎉 KỶ LỤC MỚI!</div>
+        <ol id="finResults"></ol>
+        <div class="fin-buttons">
+          <button id="btnRestart">Chơi lại</button>
+          <button id="btnChange" class="secondary">Đổi tay đua</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
