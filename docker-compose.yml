@@ -1,0 +1,7 @@
+services:
+  duaxe:
+    build: .
+    image: duaxe:latest
+    ports:
+      - "2567:2567"
+    restart: unless-stopped
