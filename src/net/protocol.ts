@@ -34,8 +34,9 @@ export interface RaceResult {
  * Trạng thái xe gửi 20 lần/giây, dạng mảng cho gọn:
  * [x, z, heading, vx, vz, forwardSpeed, lateralSpeed, flags, driftTime, boostTime, steer, throttle, lapsDone, trackIndex,
  *  spinTime, bubbleTime, reverseTime, chickenTime, slowTime, shieldTime,
- *  lives, posY, stunTime, flipTime, giantTime, ghostTime, sentAt]
+ *  lives, posY, stunTime, flipTime, giantTime, ghostTime, sentAt, rtt]
  * sentAt = performance.now() (ms) của máy gửi, để máy nhận xếp gói theo giờ gửi thay vì giờ đến.
+ * rtt = ping của máy gửi tới server (ms), để máy nhận ước lượng độ trễ và đoán vị trí hiện tại.
  * Thêm trường mới nhớ kiểm tra MAX_STATE_LEN trong server/index.ts.
  * flags: bit0 = drifting, bit1 = offroad, bit2 = driftDir > 0
  */
@@ -71,7 +72,9 @@ export type ClientMsg =
   /** Emoji nhanh (chỉ số trong EMOTES), -1 = bấm còi */
   | { t: 'emote'; e: number }
   /** Mình đâm vào xe người `to`: lực (ix, iz) để máy họ đẩy xe họ đi */
-  | { t: 'bump'; to: string; ix: number; iz: number };
+  | { t: 'bump'; to: string; ix: number; iz: number }
+  /** đo ping: server trả lại ngay `c` */
+  | { t: 'ping'; c: number };
 
 export const EMOTES = ['😂', '😎', '😡', '👍', '❤️', '😱'];
 
@@ -107,4 +110,5 @@ export type ServerMsg =
   | { t: 'clear'; id: string }
   | { t: 'box'; i: number }
   | { t: 'emote'; from: string; e: number }
-  | { t: 'bump'; from: string; ix: number; iz: number };
+  | { t: 'bump'; from: string; ix: number; iz: number }
+  | { t: 'pong'; c: number };

@@ -27,25 +27,28 @@ import {
 
 const STEP = 1 / 120; // bước vật lý cố định
 const SEND_INTERVAL = 0.05; // gửi vị trí 20 lần/giây
-const INTERP_DELAY = 100; // ms — độ trễ hiển thị tối thiểu của xe người khác (tự tăng khi mạng chập chờn)
-const INTERP_MAX = 300;
+const INTERP_DELAY = 150; // ms — chỉ dùng cho xe người chơi bản cũ (không gửi giờ gửi): vẽ trễ để nội suy
+/** đoán trước vị trí xe người khác tối đa bao xa (giây) so với gói mới nhất — ping cao hơn thì xe hiện hơi trễ */
+const PREDICT_MAX = 0.3;
 /** lệch vị trí lớn hơn mức này (m) thì dịch thẳng tới (hồi sinh, dịch chuyển), không làm mượt */
 const SNAP_DIST = 6;
+const PING_INTERVAL = 2; // giây
 
 /** Đồng bộ đồng hồ + làm mượt cho một xe người khác */
 interface RemoteSync {
   /** giờ máy mình - giờ máy họ (ms), lấy theo gói đến nhanh nhất */
   offset: number;
-  /** gói đến muộn hơn bình thường bao nhiêu (ms), bám theo đỉnh */
-  jitter: number;
-  /** độ trễ hiển thị hiện tại (ms) */
-  delay: number;
   /** vị trí / thời điểm vẽ ở khung trước */
   px: number;
   pz: number;
   pt: number;
 }
-const newSync = (): RemoteSync => ({ offset: NaN, jitter: 0, delay: INTERP_DELAY, px: NaN, pz: 0, pt: 0 });
+const newSync = (): RemoteSync => ({ offset: NaN, px: NaN, pz: 0, pt: 0 });
+/** ping của mình tới server (ms) */
+let myRtt = 100;
+let rttMeasured = false;
+/** lúc mình tự áp cú húc của xe người khác trên máy mình (id → performance.now) — để không nhận trùng tin 'bump' của họ */
+const localHitAt = new Map<string, number>();
 const RECORD_KEY = 'duaxe.record';
 const CHAR_KEY = 'duaxe.character';
 const NAME_KEY = 'duaxe.name';
@@ -307,6 +310,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const elLap = $('lap');
 const elPos = $('pos');
 const elTime = $('time');
+const elPing = $('ping');
 const elSpeed = $('speedVal');
 const elDriftMeter = $('driftMeter');
 const elDriftFill = $('driftFill');
@@ -692,8 +696,6 @@ net.onMessage = (m: ServerMsg) => {
         const off = arrival - sent;
         if (isNaN(sy.offset) || off < sy.offset) sy.offset = off;
         else sy.offset += (off - sy.offset) * 0.002; // trôi lên rất chậm nếu đường truyền chậm đi hẳn
-        const late = off - sy.offset;
-        sy.jitter += (late - sy.jitter) * (late > sy.jitter ? 0.3 : 0.01);
         t = sent + sy.offset;
       }
       const last = r.snaps[r.snaps.length - 1];
@@ -729,10 +731,19 @@ net.onMessage = (m: ServerMsg) => {
       if (state === 'racing') hitRacer(player, m.kind as EffectKind, from);
       break;
     }
+    case 'pong': {
+      const rtt = performance.now() - m.c;
+      if (rtt >= 0 && rtt < 5000) {
+        myRtt = rttMeasured ? myRtt + (rtt - myRtt) * 0.25 : rtt;
+        rttMeasured = true;
+      }
+      break;
+    }
     case 'bump':
-      // bị người khác đâm (máy họ tính lực, máy mình áp lên xe mình)
+      // bị người khác đâm (máy họ tính lực, máy mình áp lên xe mình).
+      // Nếu máy mình vừa tự thấy cú va chạm đó và đã áp lực rồi thì bỏ qua để không bị đẩy 2 lần.
       if (state === 'racing' && !player.out && player.fallTime < 0) {
-        car.receiveBump(m.ix, m.iz);
+        if (performance.now() - (localHitAt.get(m.from) ?? -Infinity) > 600) car.receiveBump(m.ix, m.iz);
         if (racerById(m.from)) {
           player.lastHitBy = m.from;
           player.lastHitAt = raceTime;
@@ -778,30 +789,66 @@ net.onClose = () => {
   openMenu();
 };
 
-/** Nội suy vị trí xe người khác giữa 2 ảnh chụp, hiển thị trễ `sync.delay` ms */
+/**
+ * Đặt xe người khác lên màn hình.
+ * - Người chơi bản mới (gửi kèm giờ gửi + ping): ĐOÁN vị trí HIỆN TẠI của họ từ gói mới nhất (đi tiếp theo vận tốc
+ *   và độ cong đang cua) → thấy họ đúng chỗ họ đang ở, húc nhau đúng lúc. Gói mới tới thì phần lệch được làm mượt.
+ * - Bản cũ: nội suy giữa 2 gói, vẽ trễ INTERP_DELAY ms.
+ */
 function updateRemote(r: Racer, now: number) {
   const snaps = r.snaps;
   if (!snaps.length) return;
   const sy = r.sync;
   const dt = sy.pt ? Math.min(0.1, (now - sy.pt) / 1000) : 0;
   sy.pt = now;
-  // độ trễ đủ để luôn có gói kế tiếp trong bộ đệm; đổi từ từ để xe không khựng
   const hasClock = !isNaN(sy.offset);
-  const want = hasClock ? SEND_INTERVAL * 1000 + 40 + sy.jitter * 1.5 : INTERP_DELAY * 1.5;
-  sy.delay += (Math.max(INTERP_DELAY, Math.min(INTERP_MAX, want)) - sy.delay) * Math.min(1, dt * 2);
-  const rt = now - sy.delay;
+  const rt = now - INTERP_DELAY;
   let a = snaps[0];
   let b = snaps[snaps.length - 1];
-  for (let i = snaps.length - 1; i > 0; i--) {
-    if (snaps[i - 1].t <= rt) {
-      a = snaps[i - 1];
-      b = snaps[i];
-      break;
+  if (hasClock) {
+    a = snaps.length > 1 ? snaps[snaps.length - 2] : b;
+  } else {
+    for (let i = snaps.length - 1; i > 0; i--) {
+      if (snaps[i - 1].t <= rt) {
+        a = snaps[i - 1];
+        b = snaps[i];
+        break;
+      }
     }
   }
   const S = b.s;
   let x: number, z: number, h: number, y: number, vx: number, vz: number;
-  if (rt >= b.t) {
+  if (hasClock) {
+    // b.t = lúc gói tới nếu mạng nhanh nhất; thời điểm "hiện tại" của họ ≈ now + độ trễ một chiều (họ → server → mình)
+    const oneWay = (myRtt + (S[27] ?? myRtt)) / 2;
+    const ahead = Math.max(0, Math.min(PREDICT_MAX, (now + oneWay - b.t) / 1000));
+    // tốc độ quay đầu từ 2 gói cuối, để đoán tiếp theo đường cong khi đang cua
+    let omega = 0;
+    const T = (b.t - a.t) / 1000;
+    const tumbling = (S[14] ?? 0) > 0 || (S[22] ?? 0) > 0 || (S[23] ?? 0) > 0; // đang xoay vòng / choáng / lật: không đoán cua
+    if (a !== b && T > 0.01 && T < 0.25 && !tumbling) {
+      omega = Math.atan2(Math.sin(S[2] - a.s[2]), Math.cos(S[2] - a.s[2])) / T;
+      omega = Math.max(-4, Math.min(4, omega));
+    }
+    const th = omega * ahead;
+    const c = Math.cos(th);
+    const s = Math.sin(th);
+    // tích phân vận tốc quay đều theo omega (đi theo cung tròn); omega ~ 0 thì đi thẳng
+    let fx: number, fz: number;
+    if (Math.abs(th) < 1e-4) {
+      fx = ahead;
+      fz = 0;
+    } else {
+      fx = s / omega;
+      fz = (1 - c) / omega;
+    }
+    x = S[0] + S[3] * fx + S[4] * fz;
+    z = S[1] + S[4] * fx - S[3] * fz;
+    vx = S[3] * c + S[4] * s;
+    vz = S[4] * c - S[3] * s;
+    h = S[2] + th;
+    y = S[21] ?? 0;
+  } else if (rt >= b.t) {
     // chưa có dữ liệu mới → đoán tiếp theo vận tốc (tối đa 0.25s)
     const ex = Math.min(0.25, (rt - b.t) / 1000);
     x = S[0] + S[3] * ex;
@@ -846,7 +893,7 @@ function updateRemote(r: Racer, now: number) {
     const errX = sy.px + vx * dt - x;
     const errZ = sy.pz + vz * dt - z;
     if (errX * errX + errZ * errZ < SNAP_DIST * SNAP_DIST) {
-      const keep = Math.exp(-dt * 8);
+      const keep = Math.exp(-dt * 10);
       x += errX * keep;
       z += errZ * keep;
     }
@@ -855,6 +902,7 @@ function updateRemote(r: Racer, now: number) {
   sy.pz = z;
   r.car.pos.y = y;
   r.car.applyNetState(S, x, z, h);
+  r.car.vel.set(vx, 0, vz); // vận tốc đã đoán → va chạm tính đúng đà hiện tại của họ
   r.lapsDone = S[12];
   r.ctl.throttle = S[11];
   if (S[20] !== undefined) r.lives = S[20];
@@ -1388,6 +1436,15 @@ const lastBumpSent = new Map<string, number>();
 function sendBump(target: Racer, imp: BumpImpulse | null) {
   if (!imp || mode !== 'online') return;
   const now = performance.now();
+  if (imp.took) {
+    // máy mình đã tự áp cú húc của họ lên xe mình (ngay lập tức, không chờ mạng)
+    localHitAt.set(target.id, now);
+    if (gameMode === 'sumo') {
+      player.lastHitBy = target.id;
+      player.lastHitAt = raceTime;
+    }
+  }
+  if (imp.ix === 0 && imp.iz === 0) return;
   if (now - (lastBumpSent.get(target.id) ?? 0) < 300) return;
   lastBumpSent.set(target.id, now);
   net.send({ t: 'bump', to: target.id, ix: Math.round(imp.ix * 100) / 100, iz: Math.round(imp.iz * 100) / 100 });
@@ -2198,6 +2255,12 @@ function updateHud() {
     elPos.textContent = `Hạng ${placeOf(player)}/${racers.length}`;
   }
   elTime.textContent = fmt(state === 'finished' ? player.finishTime : raceTime);
+  const showPing = mode === 'online' && rttMeasured;
+  elPing.classList.toggle('hidden', !showPing);
+  if (showPing) {
+    elPing.textContent = `📶 ${Math.round(myRtt)}ms`;
+    elPing.style.color = myRtt < 80 ? '#7dff8a' : myRtt < 160 ? '#ffe14d' : '#ff6b6b';
+  }
   elSpeed.textContent = String(Math.round(Math.abs(car.forwardSpeed) * 4));
   elDriftMeter.classList.toggle('on', car.drifting);
   if (car.drifting) {
@@ -2233,6 +2296,7 @@ const clock = new THREE.Clock();
 let acc = 0;
 let elapsed = 0;
 let sendTimer = 0;
+let pingTimer = PING_INTERVAL; // đo ping ngay khi vào online
 let resultsTimer = 0;
 
 function frame() {
@@ -2349,7 +2413,14 @@ function frame() {
     if (sendTimer >= SEND_INTERVAL) {
       // trừ đi thay vì đặt về 0 để giữ đúng 20 gói/giây (khung hình 60fps không chia hết 50ms)
       sendTimer = Math.min(sendTimer - SEND_INTERVAL, SEND_INTERVAL);
-      net.send({ t: 'state', s: [...car.netState(player.ctl.throttle, player.lapsDone), player.lives, Math.round(car.pos.y * 10) / 10, Math.round(car.stunTime * 100) / 100, Math.round(car.flipTime * 100) / 100, Math.round(car.giantTime * 100) / 100, Math.round(car.ghostTime * 100) / 100, Math.round(performance.now())] });
+      net.send({ t: 'state', s: [...car.netState(player.ctl.throttle, player.lapsDone), player.lives, Math.round(car.pos.y * 10) / 10, Math.round(car.stunTime * 100) / 100, Math.round(car.flipTime * 100) / 100, Math.round(car.giantTime * 100) / 100, Math.round(car.ghostTime * 100) / 100, Math.round(performance.now()), Math.round(myRtt)] });
+    }
+  }
+  if (mode === 'online' && net.connected) {
+    pingTimer += dt;
+    if (pingTimer >= PING_INTERVAL) {
+      pingTimer = 0;
+      net.send({ t: 'ping', c: performance.now() });
     }
   }
 

@@ -269,6 +269,11 @@ wss.on('connection', (ws) => {
     if (!m || typeof m !== 'object') return;
 
     switch (m.t) {
+      case 'ping':
+        if (typeof m.c === 'number' && Number.isFinite(m.c) && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ t: 'pong', c: m.c } satisfies ServerMsg));
+        }
+        break;
       case 'create':
       case 'join': {
         if (room) return;

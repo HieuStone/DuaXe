@@ -832,6 +832,8 @@ export class Car {
 export interface BumpImpulse {
   ix: number;
   iz: number;
+  /** xe mình (a) vừa tự nhận lực đâm từ xe người khác (b) ngay trên máy mình */
+  took?: boolean;
 }
 
 /**
@@ -888,8 +890,13 @@ export function collideCars(a: Car, b: Car, remoteB = false, power = 0.85, recoi
   if (aIn > 3) a.bump = Math.max(a.bump, Math.min(0.5, aIn / 30));
 
   if (remoteB) {
+    // b đâm vào mình: máy mình áp lực ngay (không chờ tin nhắn của máy họ → hết trễ khi bị húc)
+    const take = bIn * powerB;
+    const took = take > 0.5;
+    if (took) a.receiveBump(-nx * take, -nz * take);
     const give = aIn * powerA;
-    return give > 0.5 ? { ix: nx * give, iz: nz * give } : null;
+    if (give <= 0.5 && !took) return null;
+    return give > 0.5 ? { ix: nx * give, iz: nz * give, took } : { ix: 0, iz: 0, took };
   }
   // b (cùng máy) cũng mất đà lao vào của nó
   b.vel.x += nx * bIn * (1 + recoilB);
