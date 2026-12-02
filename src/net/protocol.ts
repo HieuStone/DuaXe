@@ -52,6 +52,8 @@ export type ClientMsg =
   | { t: 'env'; env: string }
   /** sumo: mình hết mạng */
   | { t: 'out' }
+  /** sumo: mình vừa rơi khỏi sàn, người `by` là người húc cuối cùng (được tính 1 lần hạ gục) */
+  | { t: 'ko'; by: string }
   /** bom: mình (đang cầm bom) chạm vào người `to` */
   | { t: 'pass'; to: string }
   | { t: 'start' }
@@ -90,6 +92,8 @@ export type ServerMsg =
   | { t: 'countdown'; grid: [string, number][]; mode: GameMode; track: string; env: string }
   /** người bị loại (sumo hết mạng / bom nổ), place = thứ hạng cuối cùng */
   | { t: 'out'; id: string; place: number }
+  /** sumo: `by` húc `id` rơi khỏi sàn */
+  | { t: 'ko'; id: string; by: string }
   /** người đang cầm bom, còn `ms` mili-giây trước khi nổ */
   | { t: 'bomb'; holder: string; ms: number }
   | { t: 'boom'; id: string; place: number }

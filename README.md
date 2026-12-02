@@ -38,6 +38,8 @@ npm start          # một server duy nhất phục vụ cả game lẫn multipl
 
 Đưa lên VPS hoặc dịch vụ hỗ trợ Node.js + WebSocket (Render, Railway, Fly.io...). Nếu chạy sau HTTPS, client tự dùng `wss://`.
 
+**Render (miễn phí):** repo đã có sẵn `render.yaml`. Vào [dashboard.render.com](https://dashboard.render.com) → **New → Blueprint** → chọn repo này → **Apply**. Render tự build bằng `Dockerfile` và cho địa chỉ dạng `https://duaxe-xxxx.onrender.com`. Mỗi lần push lên `main` sẽ tự deploy lại. Gói free ngủ sau 15 phút không có ai truy cập, lần mở đầu tiên phải chờ khoảng 30-60 giây.
+
 ## Điều khiển
 
 | | PC | Điện thoại |
@@ -71,7 +73,7 @@ Chọn ở menu (chơi đơn) hoặc trong phòng chờ (chủ phòng 👑 chọ
 | | Chế độ | Luật |
 |---|---|---|
 | 🏁 | Đua xe | 3 vòng, ai về đích trước thắng |
-| 🤼 | Húc nhau | Đấu trường tròn trên mặt nước. Húc đối thủ rơi xuống, mỗi người 3 mạng. Sau 35 giây sàn thu nhỏ dần. Người trụ lại cuối cùng thắng |
+| 🤼 | Húc nhau | Đấu trường tròn trên mặt nước. Húc đối thủ rơi xuống, mỗi người 3 mạng. Sau 35 giây sàn thu nhỏ dần. Không có hộp quà, chỉ dùng kỹ năng. Người trụ lại cuối cùng thắng. Ai chạm vào xe đối thủ lần cuối (trong vòng 4 giây trước khi xe đó rơi) được tính 1 lần hạ gục 💥, hiện trên màn hình và bảng kết quả |
 | 💣 | Bom chuyền tay | Người cầm bom (chạy nhanh hơn 18%) đâm vào ai thì bom chuyển sang người đó. Bom nổ trong tay ai thì người đó bị loại. Khiên 🛡️ chặn được bom |
 
 Test nhanh: `?bot&mode=sumo` hoặc `?bot&mode=bomb`.

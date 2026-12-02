@@ -134,7 +134,9 @@ const isMode = (m: unknown): m is GameMode => GAME_MODES.includes(m as GameMode)
 let gameMode: GameMode = isMode(params.get('mode')) ? (params.get('mode') as GameMode) : isMode(store.get(MODE_KEY)) ? (store.get(MODE_KEY) as GameMode) : 'race';
 const isArena = () => gameMode !== 'race';
 const world = (): World => (isArena() ? arena : track);
-const activeBoxes = () => (isArena() ? arenaBoxes : boxes);
+/** Húc nhau không có hộp quà */
+const noBoxes = new ItemBoxes([]);
+const activeBoxes = () => (gameMode === 'sumo' ? noBoxes : isArena() ? arenaBoxes : boxes);
 let bananaSeq = 0;
 
 const input = new Input(isTouch);
@@ -201,6 +203,11 @@ interface Racer {
   fallTime: number;
   /** thứ hạng cuối cùng (0 = chưa xác định) */
   place: number;
+  /** húc nhau: số lần húc đối thủ rơi khỏi sàn */
+  kos: number;
+  /** húc nhau: người chạm vào mình gần nhất và lúc nào (giờ trận) */
+  lastHitBy: string;
+  lastHitAt: number;
 }
 
 const elLabels = document.getElementById('labels')!;
@@ -243,6 +250,9 @@ function makeRacer(kind: Kind, charId: string | null, opts: { skill?: number; id
     out: false,
     fallTime: -1,
     place: 0,
+    kos: 0,
+    lastHitBy: '',
+    lastHitAt: -Infinity,
   };
   return r;
 }
@@ -687,7 +697,16 @@ net.onMessage = (m: ServerMsg) => {
     }
     case 'bump':
       // bị người khác đâm (máy họ tính lực, máy mình áp lên xe mình)
-      if (state === 'racing' && !player.out && player.fallTime < 0) car.receiveBump(m.ix, m.iz);
+      if (state === 'racing' && !player.out && player.fallTime < 0) {
+        car.receiveBump(m.ix, m.iz);
+        if (racerById(m.from)) {
+          player.lastHitBy = m.from;
+          player.lastHitAt = raceTime;
+        }
+      }
+      break;
+    case 'ko':
+      creditKo(m.by, m.id);
       break;
     case 'drop':
       bananas.add(m.id, m.from, m.x, m.z);
@@ -1114,6 +1133,7 @@ function startRace(slots: Map<Racer, number>) {
   startGhost();
   const N = track.count;
   arena.setKind(gameMode === 'bomb' ? 'bomb' : 'sumo');
+  arenaBoxes.group.visible = gameMode !== 'sumo';
   for (const [r, slot] of slots) {
     if (isArena()) {
       const sp = arena.spawn(slot, slots.size);
@@ -1127,6 +1147,9 @@ function startRace(slots: Map<Racer, number>) {
     r.out = false;
     r.fallTime = -1;
     r.place = 0;
+    r.kos = 0;
+    r.lastHitBy = '';
+    r.lastHitAt = -Infinity;
     r.lapsDone = -1;
     r.passedHalf = true;
     r.lapStart = 0;
@@ -1155,6 +1178,7 @@ function startRace(slots: Map<Racer, number>) {
   shrinkWarned = false;
   elGateHint.classList.add('hidden');
   elFinish.querySelector('.card')!.classList.toggle('arena', isArena());
+  $('finKosRow').classList.toggle('hidden', gameMode !== 'sumo');
   $('finTitle').textContent = isArena() ? `${MODE_INFO[gameMode].emoji} KẾT THÚC!` : '🏁 VỀ ĐÍCH!';
   applySky(isArena() ? ARENA_SKY : track.def.sky);
   if (isArena()) toast(`${MODE_INFO[gameMode].emoji} ${MODE_INFO[gameMode].name}: ${MODE_INFO[gameMode].desc}`, 4000);
@@ -1332,9 +1356,44 @@ function arenaBot(r: Racer) {
   r.bot.arena(STEP, r.car, ARENA_CENTER.x, ARENA_CENTER.z, arena.radius, target?.car ?? null, flee);
 }
 
+/** Bị chạm trong khoảng này trước khi rơi thì người chạm được tính là đã hạ gục mình */
+const KO_WINDOW = 4;
+
+/** Húc nhau: hai xe chạm nhau thì ghi lại ai chạm ai (để biết ai hạ gục ai khi rơi) */
+function noteContact(a: Racer, b: Racer) {
+  if (gameMode !== 'sumo' || state !== 'racing') return;
+  const minD = 1.3 * (a.car.size + b.car.size);
+  const dx = a.car.pos.x - b.car.pos.x;
+  const dz = a.car.pos.z - b.car.pos.z;
+  if (dx * dx + dz * dz >= minD * minD || Math.abs(a.car.pos.y - b.car.pos.y) > 1.1) return;
+  a.lastHitBy = idOf(b);
+  a.lastHitAt = raceTime;
+  b.lastHitBy = idOf(a);
+  b.lastHitAt = raceTime;
+}
+
+/** Ghi 1 lần hạ gục cho `byId` (đã húc `victimId` rơi khỏi sàn) */
+function creditKo(byId: string, victimId: string) {
+  const k = racerById(byId);
+  const v = racerById(victimId);
+  if (!k || k === v) return;
+  k.kos++;
+  if (k === player) {
+    showMessage(`HẠ GỤC! 💥 x${k.kos}`, 1000);
+    toast(`💥 Bạn húc ${nameOf(v)} rơi xuống nước!`, 1600);
+  } else if (v === player) {
+    toast(`💦 ${nameOf(k)} húc bạn rơi xuống nước!`, 1600);
+  }
+}
+
 function startFall(r: Racer) {
   r.fallTime = 0;
   r.item = null;
+  if (gameMode === 'sumo' && r.lastHitBy && raceTime - r.lastHitAt < KO_WINDOW) {
+    if (mode !== 'online') creditKo(r.lastHitBy, idOf(r));
+    else if (r === player) net.send({ t: 'ko', by: r.lastHitBy });
+  }
+  r.lastHitBy = '';
   const vol = r === player ? 1 : r.voice.loudnessFor(r.car);
   audio.sfx('fall', vol);
   if (r === player) showMessage('RƠI RỒI! 💦', 1200);
@@ -1525,12 +1584,14 @@ function renderArenaResults() {
     left.textContent = `${place}. ${r.car.character.emoji} ${displayName(r)}`;
     const right = document.createElement('span');
     right.className = 't';
-    right.textContent = r.out ? 'bị loại' : raceOver ? '🏆 trụ lại cuối cùng' : 'còn đang chơi...';
+    const status = r.out ? 'bị loại' : raceOver ? '🏆 trụ lại cuối cùng' : 'còn đang chơi...';
+    right.textContent = gameMode === 'sumo' ? `💥 ${r.kos} · ${status}` : status;
     li.append(left, right);
     elFinResults.appendChild(li);
   });
   const place = placeOf(player);
   $('finPlace').textContent = `${place}/${racers.length}${place === 1 ? ' 🏆' : ''}`;
+  $('finKos').textContent = `${player.kos} xe`;
 }
 
 // --- chọn chế độ chơi (menu + phòng chờ)
@@ -2051,7 +2112,7 @@ function updateHud() {
     if (player.out) elPos.textContent = '💀 Bị loại';
     else if (gameMode === 'sumo') {
       const lives = Math.max(0, player.lives);
-      elPos.textContent = '❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, SUMO_LIVES - lives));
+      elPos.textContent = '❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, SUMO_LIVES - lives)) + ` 💥${player.kos}`;
     } else {
       const h = bomb.holder ? racerById(bomb.holder) : null;
       elPos.textContent = !h ? '💣 ...' : h === player ? '💣 BẠN!' : `💣 ${displayName(h).slice(0, 10)}`;
@@ -2182,6 +2243,7 @@ function frame() {
           const b = racers[j];
           if (a.out || b.out || a.fallTime >= 0 || b.fallTime >= 0) continue;
           if (a.kind === 'remote' && b.kind === 'remote') continue;
+          noteContact(a, b);
           if (b.kind === 'remote') sendBump(b, collideCars(a.car, b.car, true, power, recoil));
           else if (a.kind === 'remote') sendBump(a, collideCars(b.car, a.car, true, power, recoil));
           else collideCars(a.car, b.car, false, power, recoil);

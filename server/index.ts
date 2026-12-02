@@ -321,6 +321,12 @@ wss.on('connection', (ws) => {
           checkArenaEnd(room);
         }
         break;
+      case 'ko': {
+        if (!room || !me?.racing || me.out || room.phase !== 'racing' || room.mode !== 'sumo') break;
+        const by = room.players.get(String(m.by));
+        if (by && by !== me && by.racing) broadcast(room, { t: 'ko', id: me.id, by: by.id });
+        break;
+      }
       case 'pass': {
         const b = room?.bomb;
         if (!room || !b || !me || room.mode !== 'bomb' || room.phase !== 'racing' || b.holder !== me.id) break;

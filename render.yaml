@@ -1,0 +1,14 @@
+# Cấu hình deploy lên Render (https://render.com) — dùng Dockerfile có sẵn.
+# Server phục vụ cả trang web (dist) lẫn WebSocket /ws trên cùng một cổng.
+services:
+  - type: web
+    name: duaxe
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "2567"
