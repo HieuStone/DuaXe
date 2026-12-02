@@ -9,6 +9,8 @@ import { Input, isTyping, type Controls } from './input';
 import { Particles, Snowfall } from './effects';
 import { BotDriver } from './ai';
 import { CHARACTERS, getCharacter } from './characters';
+import { SHOCK_RADIUS, SKILLS, STAT_LABELS } from './skills';
+import { ENVS, ENV_LIST, Weather, isEnvId, type EnvId } from './weather';
 import { GameAudio, EngineVoice } from './audio';
 import { NetClient } from './net/client';
 import {
@@ -29,6 +31,7 @@ const INTERP_DELAY = 100; // ms — hiển thị xe người khác trễ một c
 const RECORD_KEY = 'duaxe.record';
 const CHAR_KEY = 'duaxe.character';
 const NAME_KEY = 'duaxe.name';
+const ENV_KEY = 'duaxe.env';
 const MODE_KEY = 'duaxe.mode';
 const TRACK_KEY = 'duaxe.track';
 const ARENA_SKY = '#9ad8ff';
@@ -87,6 +90,8 @@ sc.far = 120;
 scene.add(sun, sun.target);
 
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 700);
+const weather = new Weather(scene, hemi, sun);
+scene.add(weather.group);
 
 // Mọi map được dựng sẵn, đặt xa nhau; chọn map = đổi biến `track`
 const maps = TRACKS.map((def) => {
@@ -183,6 +188,8 @@ interface Racer {
   pendingItem: ItemKind | null;
   /** bot: chờ bao lâu nữa thì dùng vật phẩm */
   botItemTimer: number;
+  /** bot: chờ bao lâu nữa thì cân nhắc dùng kỹ năng */
+  botSkillTimer: number;
   emote: string;
   emoteUntil: number;
   /** "trạm:vòng" đã lấy đồ — mỗi vòng chỉ lấy 1 lần ở mỗi trạm */
@@ -200,6 +207,8 @@ const elLabels = document.getElementById('labels')!;
 
 function makeRacer(kind: Kind, charId: string | null, opts: { skill?: number; id?: string; name?: string } = {}): Racer {
   const car = new Car(getCharacter(charId));
+  car.setHeadlights(weather.headlights);
+  car.noCut = kind === 'bot' || (kind === 'player' && autoPilot);
   scene.add(car.mesh);
   const bot = kind === 'bot' || (kind === 'player' && autoPilot) ? new BotDriver(opts.skill ?? 1) : null;
   const label = document.createElement('div');
@@ -227,6 +236,7 @@ function makeRacer(kind: Kind, charId: string | null, opts: { skill?: number; id
     rollTime: 0,
     pendingItem: null,
     botItemTimer: 0,
+    botSkillTimer: 3 + Math.random() * 4,
     emote: '',
     emoteUntil: 0,
     gatePicked: '',
@@ -246,6 +256,11 @@ function disposeRacer(r: Racer) {
 
 const player = makeRacer('player', store.get(CHAR_KEY));
 const car = player.car;
+// Bóng ma: xe mờ chạy lại đường đua kỷ lục của chính bạn trên map này (chỉ chơi đơn)
+const ghostCar = new Car(getCharacter(null));
+ghostCar.ghostTime = 1e9; // luôn ở dạng trong suốt
+ghostCar.mesh.visible = false;
+scene.add(ghostCar.mesh);
 const bots = BOT_SKILLS.map((s, i) => makeRacer('bot', null, { skill: s, id: `bot${i}` }));
 const remotes = new Map<string, Racer>();
 let racers: Racer[] = [player, ...bots];
@@ -290,6 +305,11 @@ const elItemSlot = $('itemSlot');
 const elGateHint = $('gateHint');
 const elItemIcon = $('itemIcon');
 const elBombWarn = $('bombWarn');
+const elSkillSlot = $('skillSlot');
+const elSkillIcon = $('skillIcon');
+const elSkillCd = $('skillCd');
+const elCharSkill = $('charSkill');
+const elCharStats = $('charStats');
 
 function showMessage(text: string, duration = 1000) {
   elMsg.textContent = text;
@@ -314,8 +334,9 @@ function fmt(t: number | null) {
   return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`;
 }
 
+const recordKey = () => `${RECORD_KEY}.${track.def.id}`;
 function loadRecord(): number {
-  const v = parseFloat(store.get(RECORD_KEY) ?? '');
+  const v = parseFloat(store.get(recordKey()) ?? '');
   return isFinite(v) ? v : Infinity;
 }
 
@@ -392,6 +413,12 @@ function chooseCharacter(id: string) {
   if (ch.id !== car.character.id) car.setCharacter(ch);
   store.set(CHAR_KEY, ch.id);
   elCharName.textContent = `${ch.emoji} ${ch.name}`;
+  const sk = SKILLS[ch.skill];
+  elCharSkill.innerHTML = `<b>${sk.emoji} Kỹ năng (Q): ${sk.name}</b> <small>· hồi ${sk.cooldown}s</small><br>${sk.desc}`;
+  elCharStats.innerHTML = STAT_LABELS.map(
+    ([key, label]) =>
+      `<div class="stat-row"><span>${label}</span><div class="stat-bar"><i style="width:${ch.rating[key] * 20}%"></i></div></div>`,
+  ).join('');
   CHARACTERS.forEach((c, i) => charButtons[i].classList.toggle('active', c.id === ch.id));
   if (state === 'lobby') net.send({ t: 'char', char: ch.id });
 }
@@ -401,15 +428,16 @@ let selectAngle = 0;
 /** Màn hình chờ (menu hoặc phòng chờ): chỉ hiện xe của mình, camera xoay quanh */
 function showGarage() {
   input.unlockGas();
-  placeRacer(player, START_INDEX, 0);
+  placeRacer(player, startIndex(), 0);
   player.car.speedScale = 1;
   player.out = false;
   player.fallTime = -1;
   player.car.mesh.visible = true;
   bombMesh.visible = false;
   elBombWarn.classList.add('hidden');
-  applySky(track.def.sky);
+  applyEnv(isEnvId(currentEnvChoice()) ? (currentEnvChoice() as EnvId) : 'day');
   renderModes();
+  renderEnvs();
   for (const r of [...bots, ...remotes.values()]) {
     r.car.mesh.visible = false;
     r.voice.enabled = false;
@@ -454,7 +482,7 @@ function updateSelectCamera(dt: number) {
   camera.lookAt(car.pos.x, portrait ? -0.6 : -0.2, car.pos.z);
   camera.fov = 50;
   camera.updateProjectionMatrix();
-  sun.position.set(car.pos.x + 30, 60, car.pos.z + 20);
+  sun.position.set(car.pos.x + weather.sunOffset.x, weather.sunOffset.y, car.pos.z + weather.sunOffset.z);
   sun.target.position.copy(car.pos);
   audio.setListener(car, Math.sin(car.heading), Math.cos(car.heading));
 }
@@ -464,7 +492,7 @@ type Mode = 'solo' | 'online';
 let mode: Mode = 'solo';
 let myId = '';
 let roomCode = '';
-let lobby: LobbyInfo = { players: [], hostId: '', phase: 'lobby', mode: 'race', track: 'meadow' };
+let lobby: LobbyInfo = { players: [], hostId: '', phase: 'lobby', mode: 'race', track: 'meadow', env: 'auto' };
 let connecting = false;
 
 function joinRoom() {
@@ -593,6 +621,11 @@ net.onMessage = (m: ServerMsg) => {
         }
       }
       renderModes();
+      if (state === 'lobby' || state === 'menu') {
+        const e = isEnvId(m.env) ? m.env : 'day';
+        if (weather.env !== e) applyEnv(e);
+      }
+      renderEnvs();
       for (const p of m.players) {
         const r = remotes.get(p.id);
         if (r) r.name = p.name;
@@ -606,6 +639,7 @@ net.onMessage = (m: ServerMsg) => {
     case 'countdown':
       gameMode = m.mode;
       selectTrack(m.track);
+      applyEnv(isEnvId(m.env) ? m.env : 'day');
       startOnlineRace(m.grid);
       break;
     case 'out':
@@ -707,30 +741,36 @@ function updateRemote(r: Racer, now: number) {
     }
   }
   const S = b.s;
-  let x: number, z: number, h: number;
+  let x: number, z: number, h: number, y: number;
   if (rt >= b.t) {
     // chưa có dữ liệu mới → đoán tiếp theo vận tốc (tối đa 0.25s)
     const dt = Math.min(0.25, (rt - b.t) / 1000);
     x = S[0] + S[3] * dt;
     z = S[1] + S[4] * dt;
     h = S[2];
+    y = S[21] ?? 0;
   } else if (rt <= a.t || a === b) {
     x = a.s[0];
     z = a.s[1];
     h = a.s[2];
+    y = a.s[21] ?? 0;
   } else {
     const k = (rt - a.t) / (b.t - a.t);
     x = a.s[0] + (S[0] - a.s[0]) * k;
     z = a.s[1] + (S[1] - a.s[1]) * k;
     const dh = Math.atan2(Math.sin(S[2] - a.s[2]), Math.cos(S[2] - a.s[2]));
     h = a.s[2] + dh * k;
+    y = (a.s[21] ?? 0) + ((S[21] ?? 0) - (a.s[21] ?? 0)) * k;
   }
+  r.car.pos.y = y;
   r.car.applyNetState(S, x, z, h);
   r.lapsDone = S[12];
   r.ctl.throttle = S[11];
   if (S[20] !== undefined) r.lives = S[20];
-  r.car.pos.y = S[21] ?? 0;
   r.car.stunTime = S[22] ?? 0;
+  r.car.flipTime = S[23] ?? 0;
+  r.car.giantTime = S[24] ?? 0;
+  r.car.ghostTime = S[25] ?? 0;
   r.car.mesh.visible = !r.out;
 }
 
@@ -757,18 +797,94 @@ function buildMiniPath(track: Track) {
     else path.lineTo(x, y);
   });
   path.closePath();
-  return { path, map };
+  // cầu vượt (vàng) và bệ phóng (cam) vẽ đè lên để nhìn thấy trên minimap
+  const bridge = new Path2D();
+  const jump = new Path2D();
+  const N = track.count;
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    const hi = track.heights[i] > 1.5 && track.heights[j] > 1.5 && !track.solid[i];
+    const kk = track.kicker[i] || track.gap[i];
+    if (!hi && !kk) continue;
+    const [x0, y0] = map(track.points[i].x, track.points[i].z);
+    const [x1, y1] = map(track.points[j].x, track.points[j].z);
+    (kk ? jump : bridge).moveTo(x0, y0);
+    (kk ? jump : bridge).lineTo(x1, y1);
+  }
+  const cuts = new Path2D();
+  for (const c of track.cuts) {
+    c.points.forEach((p, i) => {
+      const [x, y] = map(p.x, p.z);
+      if (i === 0) cuts.moveTo(x, y);
+      else cuts.lineTo(x, y);
+    });
+  }
+  return { path, map, bridge, jump, cuts };
 }
 const miniPaths = maps.map(buildMiniPath);
 let miniPath = miniPaths[0];
 
 // ------------------------------------------------------------------ chọn map
 function applySky(color: string) {
-  (scene.background as THREE.Color).set(color);
-  (scene.fog as THREE.Fog).color.set(color);
+  // màu trời của map pha theo thời tiết (đêm, mưa, sương mù...)
+  const sky = weather.skyFor(color);
+  (scene.background as THREE.Color).copy(sky);
+  (scene.fog as THREE.Fog).color.copy(sky);
   // ánh sáng phản chiếu từ mặt đất: cỏ xanh hay tuyết trắng
   const snowy = color === track.def.sky && track.def.theme === 'snow';
-  hemi.groundColor.set(snowy ? '#b9c9de' : '#6fbf5a');
+  hemi.groundColor.set(weather.env === 'night' ? '#1a2244' : weather.env === 'rain' ? '#59636f' : snowy ? '#b9c9de' : '#6fbf5a');
+}
+
+// ------------------------------------------------------------------ thời tiết
+/** 'auto' = mỗi trận một thời tiết ngẫu nhiên */
+let envChoice: string = isEnvId(store.get(ENV_KEY)) || store.get(ENV_KEY) === 'auto' ? (store.get(ENV_KEY) as string) : 'auto';
+
+function applyEnv(id: EnvId) {
+  weather.apply(id, maps);
+  for (const r of [...bots, ...remotes.values(), player]) r.car.setHeadlights(weather.headlights);
+  ghostCar.setHeadlights(weather.headlights);
+  applySky(isArena() && state !== 'menu' && state !== 'lobby' ? ARENA_SKY : track.def.sky);
+}
+
+const elEnvList = $('envList');
+const envButtons = (['auto', ...ENV_LIST] as string[]).map((id) => {
+  const b = document.createElement('button');
+  b.className = 'mode-btn track-btn';
+  b.innerHTML = id === 'auto' ? '<span>🎲</span>Ngẫu nhiên' : `<span>${ENVS[id as EnvId].emoji}</span>${ENVS[id as EnvId].name}`;
+  b.title = id === 'auto' ? 'Mỗi trận một thời tiết khác nhau' : ENVS[id as EnvId].desc;
+  b.addEventListener('click', () => chooseEnv(id));
+  elEnvList.appendChild(b);
+  return b;
+});
+
+function currentEnvChoice() {
+  return state === 'lobby' ? lobby.env : envChoice;
+}
+
+function chooseEnv(id: string) {
+  if (state === 'lobby') {
+    if (myId !== lobby.hostId) return toast('Chỉ chủ phòng 👑 mới đổi được thời tiết', 1500);
+    net.send({ t: 'env', env: id });
+    return;
+  }
+  envChoice = id;
+  store.set(ENV_KEY, id);
+  applyEnv(isEnvId(id) ? id : 'day'); // xem thử ngay trong sảnh
+  renderEnvs();
+}
+
+function renderEnvs() {
+  const canChange = state !== 'lobby' || myId === lobby.hostId;
+  const cur = currentEnvChoice();
+  (['auto', ...ENV_LIST] as string[]).forEach((id, i) => {
+    envButtons[i].classList.toggle('active', id === cur);
+    envButtons[i].disabled = !canChange && id !== cur;
+  });
+}
+
+/** Chọn thời tiết cho trận solo: 'auto' thì bốc ngẫu nhiên */
+function pickSoloEnv(): EnvId {
+  return isEnvId(envChoice) ? envChoice : ENV_LIST[Math.floor(Math.random() * ENV_LIST.length)];
 }
 
 function selectTrack(id: string) {
@@ -859,6 +975,17 @@ function drawMinimap() {
   g.strokeStyle = '#4a4e69';
   g.lineWidth = 4;
   g.stroke(miniPath.path);
+  // lối tắt: nét đứt màu đất
+  g.save();
+  g.setLineDash([5, 4]);
+  g.strokeStyle = '#ffd89b';
+  g.lineWidth = 3;
+  g.stroke(miniPath.cuts);
+  g.restore();
+  g.strokeStyle = '#ffe14d';
+  g.stroke(miniPath.bridge);
+  g.strokeStyle = '#ff7a1a';
+  g.stroke(miniPath.jump);
   for (const gt of gates.gates) {
     const p = track.points[gt.index];
     const [gx, gy] = miniPath.map(p.x, p.z);
@@ -884,6 +1011,80 @@ function drawMinimap() {
   }
 }
 
+// ------------------------------------------------------------------ bóng ma kỷ lục
+const GHOST_DT = 0.1; // ghi 10 mẫu/giây
+interface GhostData {
+  char: string;
+  time: number;
+  /** [x*10, z*10, y*10, heading*100] lặp lại, đã làm tròn */
+  d: number[];
+}
+let ghostRec: number[] = [];
+let ghostRecT = 0;
+let ghostData: GhostData | null = null;
+const ghostKey = () => `duaxe.ghost.${track.def.id}`;
+
+function loadGhost(): GhostData | null {
+  try {
+    const g = JSON.parse(store.get(ghostKey()) ?? 'null') as GhostData | null;
+    return g && Array.isArray(g.d) && g.d.length >= 8 && g.d.length % 4 === 0 ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGhost(time: number) {
+  if (ghostRec.length < 8) return;
+  store.set(ghostKey(), JSON.stringify({ char: car.character.id, time, d: ghostRec } satisfies GhostData));
+  ghostData = null; // trận sau nạp bản mới
+}
+
+function startGhost() {
+  ghostRec = [];
+  ghostRecT = 0;
+  ghostData = mode === 'solo' && !isArena() ? loadGhost() : null;
+  ghostCar.mesh.visible = false;
+  if (ghostData) {
+    ghostCar.setCharacter(getCharacter(ghostData.char));
+    ghostCar.setHeadlights(weather.headlights);
+    toast(`👻 Bạn đang đua với bóng ma kỷ lục (${fmt(ghostData.time)})`, 3500);
+  }
+}
+
+/** Ghi lại đường đi của mình (khi đang đua) và phát lại bóng ma kỷ lục theo giờ đua */
+function updateGhost(dt: number, garage: boolean) {
+  if (!garage && mode === 'solo' && !isArena() && state === 'racing' && player.finishTime === Infinity) {
+    ghostRecT += dt;
+    while (ghostRecT >= GHOST_DT) {
+      ghostRecT -= GHOST_DT;
+      ghostRec.push(
+        Math.round(car.pos.x * 10), Math.round(car.pos.z * 10), Math.round(car.pos.y * 10), Math.round(car.heading * 100),
+      );
+    }
+  }
+  const g = ghostData;
+  const show = !!g && !garage && mode === 'solo' && !isArena() && (state === 'countdown' || state === 'racing' || state === 'finished');
+  if (!show || !g) {
+    ghostCar.mesh.visible = false;
+    return;
+  }
+  const n = g.d.length / 4;
+  const t = state === 'countdown' ? 0 : raceTime;
+  const f = t / GHOST_DT;
+  const i0 = Math.min(n - 1, Math.floor(f));
+  const i1 = Math.min(n - 1, i0 + 1);
+  const k = Math.min(1, f - i0);
+  const at = (i: number, o: number) => g.d[i * 4 + o];
+  const x0 = at(i0, 0) / 10, z0 = at(i0, 1) / 10, y0 = at(i0, 2) / 10;
+  const x1 = at(i1, 0) / 10, z1 = at(i1, 1) / 10, y1 = at(i1, 2) / 10;
+  const h0 = at(i0, 3) / 100, h1 = at(i1, 3) / 100;
+  ghostCar.pos.set(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, z0 + (z1 - z0) * k);
+  ghostCar.heading = h0 + Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0)) * k;
+  ghostCar.forwardSpeed = Math.hypot(x1 - x0, z1 - z0) / GHOST_DT;
+  // bóng ma biến mất 3 giây sau khi hết đường đua của nó
+  ghostCar.mesh.visible = f < n + 30;
+}
+
 // ------------------------------------------------------------------ race state
 type State = 'menu' | 'lobby' | 'countdown' | 'racing' | 'finished';
 let state: State = 'menu';
@@ -891,16 +1092,19 @@ let countdown = 3;
 let lastCount = 4;
 let raceTime = 0;
 let raceOver = false;
-const START_INDEX = track.count - 6;
+/** vạch xuất phát nằm ở mẫu 0; xe đứng lùi lại 6 mẫu (tuỳ map vì mỗi map có số mẫu khác nhau) */
+const startIndex = () => track.count - 6;
 
 function placeRacer(r: Racer, index: number, lateral: number) {
   const p = track.points[index].clone().addScaledVector(track.lefts[index], lateral);
+  p.y = track.heights[index];
   r.car.reset(p, track.headingAt(index), index);
   r.prevIndex = index;
 }
 
 function startSolo() {
   mode = 'solo';
+  applyEnv(pickSoloEnv());
   clearRemotes();
   assignBotCharacters();
   // Lưới xuất phát; người chơi ở cuối để có màn vượt mặt
@@ -911,6 +1115,7 @@ function startSolo() {
 
 function startRace(slots: Map<Racer, number>) {
   input.unlockGas();
+  startGhost();
   const N = track.count;
   arena.setKind(gameMode === 'bomb' ? 'bomb' : 'sumo');
   for (const [r, slot] of slots) {
@@ -919,7 +1124,7 @@ function startRace(slots: Map<Racer, number>) {
       r.car.reset(sp.pos, sp.heading, 0);
     } else {
       const row = Math.floor(slot / 2);
-      placeRacer(r, (START_INDEX - row * 7 + N) % N, slot % 2 ? -3.5 : 3.5);
+      placeRacer(r, (startIndex() - row * 7 + N) % N, slot % 2 ? -3.5 : 3.5);
     }
     r.car.speedScale = isArena() ? 0.62 : 1;
     r.lives = SUMO_LIVES;
@@ -957,7 +1162,13 @@ function startRace(slots: Map<Racer, number>) {
   $('finTitle').textContent = isArena() ? `${MODE_INFO[gameMode].emoji} KẾT THÚC!` : '🏁 VỀ ĐÍCH!';
   applySky(isArena() ? ARENA_SKY : track.def.sky);
   if (isArena()) toast(`${MODE_INFO[gameMode].emoji} ${MODE_INFO[gameMode].name}: ${MODE_INFO[gameMode].desc}`, 4000);
-  else if (track.def.ice) toast('❄️ Cẩn thận đoạn mặt BĂNG màu xanh nhạt: rất trơn!', 3500);
+  else if (track.def.ice) toast('❄️ Cẩn thận đoạn mặt BĂNG màu xanh nhạt: rất trơn! Có cả bệ phóng 🚀', 3500);
+  else if (track.def.jumps?.length) {
+    toast(
+      `🚀 Có BỆ PHÓNG sọc vàng — giữ ga hết cỡ để bay qua khe!${track.cuts.length ? ' 🌉 Có LỐI TẮT cầu gỗ hẹp một chiều (nét đứt trên bản đồ) — cuối cầu có hố, nhảy qua nhé!' : ''}`,
+      4200,
+    );
+  }
   camHeading = car.heading;
   snapCamera();
   state = 'countdown';
@@ -974,7 +1185,8 @@ function startRace(slots: Map<Racer, number>) {
 function resetToTrack(r: Racer) {
   if (state !== 'racing' && state !== 'countdown') return;
   if (isArena()) return;
-  const info = track.locateGlobal(r.car.pos);
+  // tìm quanh vị trí đã biết (không tìm toàn đường: cầu vượt cắt qua đường dưới nên sẽ nhầm)
+  const info = track.locate(r.car.pos, r.car.trackIndex, 120);
   placeRacer(r, info.index, 0);
 }
 
@@ -1017,7 +1229,10 @@ function finishRace() {
   elFinish.querySelector('.card')!.classList.remove('arena');
   const record = loadRecord();
   const isNew = player.finishTime < record;
-  if (isNew) store.set(RECORD_KEY, String(player.finishTime));
+  if (isNew) {
+    store.set(recordKey(), String(player.finishTime));
+    if (mode === 'solo' && !isArena()) saveGhost(player.finishTime);
+  }
   if (mode === 'online') net.send({ t: 'finish', time: player.finishTime });
   const place = placeOf(player);
   $('finTotal').textContent = fmt(player.finishTime);
@@ -1032,7 +1247,12 @@ function finishRace() {
   setTimeout(() => state === 'finished' && elFinish.classList.remove('hidden'), 1200);
 }
 
+let lastCut = -1;
 function checkLap(r: Racer) {
+  if (r === player) {
+    if (r.car.cut >= 0 && lastCut < 0) showMessage('🕳️ LỐI TẮT!', 900);
+    lastCut = r.car.cut;
+  }
   const N = track.count;
   const idx = r.car.trackIndex;
   if (idx > N * 0.4 && idx < N * 0.6) r.passedHalf = true;
@@ -1058,7 +1278,7 @@ function checkLap(r: Racer) {
   }
   r.prevIndex = idx;
 
-  const t = track.tangents[idx];
+  const t = track.tangentOf(r.car);
   const along = r.car.vel.x * t.x + r.car.vel.z * t.z;
   r.wrongWayTime = along < -4 ? r.wrongWayTime + STEP : 0;
   // Bot kẹt/ngược chiều quá lâu → tự về đường
@@ -1465,6 +1685,86 @@ function useItem(r: Racer) {
   if (r === player) audio.sfx('throw', 0.5);
 }
 
+/** Dùng kỹ năng đặc biệt của xe (phím Q / nút ✨) */
+function useSkill(r: Racer) {
+  const c = r.car;
+  if (!c.useSkill()) return;
+  const id = c.skillEvent;
+  c.skillEvent = '';
+  if (!id) return;
+  const sk = SKILLS[id];
+  const vol = r === player ? 1 : r.voice.loudnessFor(c);
+  switch (id) {
+    case 'shield':
+      audio.sfx('shield', vol);
+      break;
+    case 'giant':
+    case 'ghost':
+      audio.sfx('bubble', vol);
+      break;
+    case 'jump':
+      audio.sfx('throw', vol);
+      break;
+    case 'shock': {
+      // giậm chân: xe nào trong tầm đều bị chậm + rối loạn
+      for (const o of racers) {
+        if (o === r || o.out || o.fallTime >= 0 || !o.car.mesh.visible) continue;
+        if (o.car.pos.distanceTo(c.pos) < SHOCK_RADIUS && Math.abs(o.car.pos.y - c.pos.y) < 6) hitRacer(o, 'slow', r);
+      }
+      audio.sfx('splash', vol);
+      const ring = new THREE.Color('#7fd8ff');
+      for (let i = 0; i < 60; i++) particles.emit(c.pos, ring, 22, 6, 0.8);
+      break;
+    }
+    case 'banana': {
+      // rải 3 vỏ chuối so le sau xe
+      for (let k = 0; k < 3; k++) {
+        const back = 3.6 + k * 3.4;
+        const side = (k - 1) * 1.8;
+        const x = c.pos.x - Math.sin(c.heading) * back + Math.cos(c.heading) * side;
+        const z = c.pos.z - Math.cos(c.heading) * back - Math.sin(c.heading) * side;
+        const bid = `${idOf(r)}-${++bananaSeq}`;
+        bananas.add(bid, idOf(r), x, z);
+        if (mode === 'online') net.send({ t: 'drop', id: bid, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 });
+      }
+      audio.sfx('throw', vol);
+      break;
+    }
+    default:
+      break;
+  }
+  if (r === player) showMessage(`${sk.emoji} ${sk.name.toUpperCase()}!`, 1000);
+  else if (r.kind === 'bot' && Math.random() < 0.3) setEmote(r, sk.emoji);
+}
+
+/** Bot tự dùng kỹ năng khi thấy hợp lý */
+function botSkill(r: Racer, dt: number) {
+  const c = r.car;
+  r.botSkillTimer -= dt;
+  if (r.botSkillTimer > 0 || !c.skillReady) return;
+  r.botSkillTimer = 1 + Math.random() * 2;
+  const id = c.character.skill;
+  let rivalNear = 0;
+  let behindNear = 0;
+  for (const o of racers) {
+    if (o === r || o.out || !o.car.mesh.visible) continue;
+    const d = o.car.pos.distanceTo(c.pos);
+    if (d < SHOCK_RADIUS) rivalNear++;
+    if (d < 45) {
+      const dx = o.car.pos.x - c.pos.x;
+      const dz = o.car.pos.z - c.pos.z;
+      if (dx * Math.sin(c.heading) + dz * Math.cos(c.heading) < 0) behindNear++;
+    }
+  }
+  const go =
+    id === 'shock' ? rivalNear >= 1
+    : id === 'banana' ? behindNear >= 1
+    : id === 'giant' || id === 'dash' ? rivalNear >= 1 || Math.random() < 0.15
+    : id === 'jump' ? rivalNear >= 1 || Math.random() < 0.2
+    : true;
+  if (go) useSkill(r);
+}
+
 /** Ăn hộp quà, cán vỏ chuối (chỉ cho xe mô phỏng trên máy này) */
 function itemCollisions(r: Racer) {
   const c = r.car;
@@ -1491,7 +1791,7 @@ function itemCollisions(r: Racer) {
       showMessage(`${ITEM_INFO[g[1]].emoji} ${ITEM_INFO[g[1]].name.toUpperCase()}!`, 900);
     }
   }
-  const b = bananas.hitTest(c.pos, idOf(r));
+  const b = c.ghostTime > 0 ? null : bananas.hitTest(c.pos, idOf(r));
   if (b) {
     bananas.remove(b.id);
     if (mode === 'online') net.send({ t: 'clear', id: b.id });
@@ -1564,6 +1864,9 @@ function updateItems(dt: number) {
       r.botItemTimer -= dt;
       if (r.botItemTimer <= 0) useItem(r);
     }
+    if ((r.kind === 'bot' || (r === player && autoPilot)) && state === 'racing' && !r.out && r.fallTime < 0 && r.finishTime === Infinity) {
+      botSkill(r, dt);
+    }
   }
   bananas.update(dt);
   activeBoxes().update(dt, elapsed);
@@ -1613,8 +1916,8 @@ function snapCamera() {
   const { dist, height } = cameraRig();
   const fx = Math.sin(camHeading);
   const fz = Math.cos(camHeading);
-  camera.position.set(car.pos.x - fx * dist, height, car.pos.z - fz * dist);
-  camTarget.set(car.pos.x + fx * 5, 1, car.pos.z + fz * 5);
+  camera.position.set(car.pos.x - fx * dist, height + car.pos.y, car.pos.z - fz * dist);
+  camTarget.set(car.pos.x + fx * 5, 1 + car.pos.y, car.pos.z + fz * 5);
   camera.lookAt(camTarget);
 }
 
@@ -1626,20 +1929,24 @@ function followed(): Racer {
 
 function updateCamera(dt: number) {
   const car = followed().car;
-  const { dist, height } = cameraRig();
+  const rig = cameraRig();
+  const zoom = 1 + (car.size - 1) * 0.55; // khổng lồ thì lùi camera ra xa
+  const dist = rig.dist * zoom;
+  const height = rig.height * zoom;
   let diff = car.heading - camHeading;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   camHeading += diff * Math.min(1, dt * 4);
 
   const fx = Math.sin(camHeading);
   const fz = Math.cos(camHeading);
-  const desired = new THREE.Vector3(car.pos.x - fx * dist, height, car.pos.z - fz * dist);
+  // lên cầu / bay thì camera đi theo độ cao (nhưng trễ hơn một chút cho có cảm giác bay)
+  const desired = new THREE.Vector3(car.pos.x - fx * dist, height + Math.max(0, car.pos.y), car.pos.z - fz * dist);
   camera.position.lerp(desired, Math.min(1, dt * 8));
   if (car.bump > 0) {
     camera.position.x += (Math.random() - 0.5) * car.bump * 0.8;
     camera.position.y += (Math.random() - 0.5) * car.bump * 0.8;
   }
-  camTarget.lerp(new THREE.Vector3(car.pos.x + fx * 5, 1, car.pos.z + fz * 5), Math.min(1, dt * 10));
+  camTarget.lerp(new THREE.Vector3(car.pos.x + fx * 5, 1 + Math.max(0, car.pos.y), car.pos.z + fz * 5), Math.min(1, dt * 10));
   camera.lookAt(camTarget);
 
   const targetFov = 62 + (car.boostTime > 0 ? 12 : 0) + Math.max(0, car.forwardSpeed) * 0.15;
@@ -1647,7 +1954,7 @@ function updateCamera(dt: number) {
   camera.updateProjectionMatrix();
 
   // Bóng đổ đi theo xe
-  sun.position.set(car.pos.x + 30, 60, car.pos.z + 20);
+  sun.position.set(car.pos.x + weather.sunOffset.x, weather.sunOffset.y + Math.max(0, car.pos.y), car.pos.z + weather.sunOffset.z);
   sun.target.position.copy(car.pos);
 
   audio.setListener(car, fx, fz);
@@ -1689,6 +1996,14 @@ function updateEffects(dt: number) {
         audio.whoosh(c.boostFired);
       }
       c.boostFired = 0;
+    }
+    if (c.flipEvent > 0) {
+      const fell = c.flipEvent === 2;
+      if (r === player) {
+        showMessage(fell ? 'RƠI RỒI! 🕳️' : 'LẬT XE! 🙃', 1200);
+        if (fell) toast('Lối tắt một chiều: rơi khỏi cầu hoặc xuống hố là phải quay lại trước cửa vào!', 2800);
+      } else if (r.kind === 'bot' && Math.random() < 0.4) setEmote(r, fell ? '😱' : '🙃');
+      c.flipEvent = 0;
     }
     if (c.stunEvent > 0) {
       if (r === player) showMessage('BỊ TÔNG! 💫', 700);
@@ -1767,6 +2082,15 @@ function updateHud() {
   elItemSlot.classList.toggle('rolling', rolling);
   elItemSlot.classList.toggle('ready', !rolling && !!player.item);
   elItemSlot.classList.toggle('empty', !rolling && !player.item);
+  // ô kỹ năng: biểu tượng, đếm ngược hồi chiêu, sáng khi sẵn sàng / đang hiệu lực
+  const skill = SKILLS[car.character.skill];
+  const active = car.giantTime > 0 || car.ghostTime > 0 || car.ramTime > 0 || (car.character.skill === 'shield' && car.shieldTime > 0);
+  elSkillIcon.textContent = skill.emoji;
+  elSkillCd.textContent = car.skillCd > 0 ? String(Math.ceil(car.skillCd)) : '';
+  elSkillSlot.style.setProperty('--cd', String(car.skillCd > 0 ? Math.min(1, car.skillCd / skill.cooldown) : 0));
+  elSkillSlot.classList.toggle('ready', car.skillCd <= 0 && !active);
+  elSkillSlot.classList.toggle('cooling', car.skillCd > 0);
+  elSkillSlot.classList.toggle('active', active);
   drawMinimap();
 }
 
@@ -1785,6 +2109,7 @@ function frame() {
   const garage = state === 'menu' || state === 'lobby';
   handleSocial();
   if (input.consume('item') && state === 'racing' && player.finishTime === Infinity && !player.out && player.fallTime < 0) useItem(player);
+  if (input.consume('skill') && state === 'racing' && player.finishTime === Infinity && !player.out && player.fallTime < 0) useSkill(player);
 
   if (state === 'countdown') {
     countdown -= dt;
@@ -1884,17 +2209,20 @@ function frame() {
     sendTimer += dt;
     if (sendTimer >= SEND_INTERVAL) {
       sendTimer = 0;
-      net.send({ t: 'state', s: [...car.netState(player.ctl.throttle, player.lapsDone), player.lives, Math.round(car.pos.y * 10) / 10, Math.round(car.stunTime * 100) / 100] });
+      net.send({ t: 'state', s: [...car.netState(player.ctl.throttle, player.lapsDone), player.lives, Math.round(car.pos.y * 10) / 10, Math.round(car.stunTime * 100) / 100, Math.round(car.flipTime * 100) / 100, Math.round(car.giantTime * 100) / 100, Math.round(car.ghostTime * 100) / 100] });
     }
   }
 
+  updateGhost(dt, garage);
   for (const r of garage ? [player] : racers) r.car.updateVisual(dt, elapsed);
+  if (ghostCar.mesh.visible) ghostCar.updateVisual(dt, elapsed);
   if (garage) updateSelectCamera(dt);
   else {
     updateCamera(dt);
     updateHud();
   }
   if (!garage) updateItems(dt);
+  weather.update(dt, camera);
   updateEffects(dt);
   snow.points.visible = track.def.theme === 'snow' && (garage || !isArena());
   if (snow.points.visible) snow.update(dt, camera.position, elapsed);

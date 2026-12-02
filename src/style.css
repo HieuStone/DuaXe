@@ -936,7 +936,8 @@ body.touch #social {
   }
 }
 
-#trackList {
+#trackList,
+#envList {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
@@ -1097,4 +1098,181 @@ body.touch #itemSlot {
 
 .tbtn.gas.locked .lock {
   display: block;
+}
+
+/* ---------- Kỹ năng đặc biệt của xe (Q) ---------- */
+#skillSlot {
+  position: absolute;
+  top: max(150px, calc(env(safe-area-inset-top) + 140px));
+  left: max(12px, env(safe-area-inset-left));
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  border: 4px solid #4fe3ff;
+  background: rgba(20, 22, 50, 0.7);
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0;
+  font-size: 40px;
+  line-height: 1;
+  color: #fff;
+  overflow: hidden;
+  --cd: 0;
+}
+
+/* lớp tối quét theo hồi chiêu (còn lại bao nhiêu phần) */
+#skillSlot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(rgba(10, 10, 30, 0.72) calc(var(--cd) * 360deg), transparent 0);
+  pointer-events: none;
+}
+
+#skillSlot #skillCd {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 24px;
+  font-weight: 900;
+  text-shadow: 0 2px 4px #000;
+}
+
+#skillSlot.cooling {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+#skillSlot.ready {
+  animation: skillglow 0.7s infinite alternate;
+}
+
+#skillSlot.active {
+  border-color: #ffe14d;
+  box-shadow: 0 0 20px 6px rgba(255, 225, 77, 0.75);
+}
+
+#skillSlot .key {
+  position: absolute;
+  right: 5px;
+  bottom: 2px;
+  z-index: 3;
+  font-size: 12px;
+  font-weight: 900;
+  opacity: 0.85;
+}
+
+body.touch #skillSlot .key {
+  display: none;
+}
+
+@keyframes skillglow {
+  from { box-shadow: 0 0 0 0 rgba(79, 227, 255, 0.8); }
+  to { box-shadow: 0 0 18px 6px rgba(79, 227, 255, 0.6); }
+}
+
+body.touch #skillSlot {
+  top: auto;
+  left: auto;
+  right: calc(max(12px, env(safe-area-inset-right)) + 218px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 100px);
+  border-radius: 50%;
+}
+
+body.selecting #skillSlot {
+  display: none;
+}
+
+@media (max-height: 450px) {
+  #skillSlot {
+    width: 62px;
+    height: 62px;
+    font-size: 32px;
+    top: max(134px, calc(env(safe-area-inset-top) + 124px));
+  }
+  body.touch #skillSlot {
+    width: 66px;
+    height: 66px;
+    right: calc(max(12px, env(safe-area-inset-right)) + 190px);
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 92px);
+  }
+}
+
+/* Thông tin xe trong phòng chọn xe */
+#charInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(560px, 94vw);
+  background: rgba(20, 22, 50, 0.62);
+  border-radius: 16px;
+  padding: 8px 14px;
+}
+
+#charSkill {
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.3;
+}
+
+#charSkill b {
+  color: #4fe3ff;
+}
+
+#charSkill small {
+  opacity: 0.8;
+  font-weight: 600;
+}
+
+#charStats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 18px;
+  width: 100%;
+}
+
+.stat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.stat-row span {
+  width: 64px;
+  flex: none;
+}
+
+.stat-bar {
+  flex: 1;
+  height: 9px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.stat-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #7dff8a, #ffe14d);
+}
+
+@media (max-height: 450px) {
+  #charInfo {
+    padding: 5px 10px;
+    gap: 3px;
+  }
+  #charSkill {
+    font-size: 12px;
+  }
+  .stat-row {
+    font-size: 11px;
+  }
 }

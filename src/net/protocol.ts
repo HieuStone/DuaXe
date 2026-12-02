@@ -7,8 +7,11 @@ export type GameMode = 'race' | 'sumo' | 'bomb';
 export const GAME_MODES: GameMode[] = ['race', 'sumo', 'bomb'];
 export const SUMO_LIVES = 3;
 /** Các map đua (định nghĩa chi tiết ở src/track.ts) */
-export const TRACK_IDS = ['meadow', 'snow'];
+export const TRACK_IDS = ['meadow', 'snow', 'desert', 'city'];
 export const TOTAL_LAPS = 3;
+/** Thời tiết / thời điểm trong ngày (định nghĩa hiển thị ở src/weather.ts). 'auto' = mỗi trận một khác */
+export const ENV_IDS = ['day', 'sunset', 'night', 'rain', 'fog'];
+export type EnvChoice = string;
 
 export interface LobbyPlayer {
   id: string;
@@ -31,7 +34,7 @@ export interface RaceResult {
  * Trạng thái xe gửi 20 lần/giây, dạng mảng cho gọn:
  * [x, z, heading, vx, vz, forwardSpeed, lateralSpeed, flags, driftTime, boostTime, steer, throttle, lapsDone, trackIndex,
  *  spinTime, bubbleTime, reverseTime, chickenTime, slowTime, shieldTime,
- *  lives, posY, stunTime]
+ *  lives, posY, stunTime, flipTime, giantTime, ghostTime]
  * Thêm trường mới nhớ kiểm tra MAX_STATE_LEN trong server/index.ts.
  * flags: bit0 = drifting, bit1 = offroad, bit2 = driftDir > 0
  */
@@ -45,6 +48,8 @@ export type ClientMsg =
   | { t: 'mode'; mode: GameMode }
   /** chủ phòng đổi map đua */
   | { t: 'track'; track: string }
+  /** chủ phòng đổi thời tiết ('auto' hoặc một id trong ENV_IDS) */
+  | { t: 'env'; env: string }
   /** sumo: mình hết mạng */
   | { t: 'out' }
   /** bom: mình (đang cầm bom) chạm vào người `to` */
@@ -73,6 +78,8 @@ export interface LobbyInfo {
   phase: 'lobby' | 'racing';
   mode: GameMode;
   track: string;
+  /** thời tiết chủ phòng chọn: 'auto' hoặc id trong ENV_IDS */
+  env: string;
 }
 
 export type ServerMsg =
@@ -80,7 +87,7 @@ export type ServerMsg =
   | ({ t: 'lobby' } & LobbyInfo)
   | { t: 'error'; msg: string }
   /** grid: [id người chơi, vị trí xuất phát] */
-  | { t: 'countdown'; grid: [string, number][]; mode: GameMode; track: string }
+  | { t: 'countdown'; grid: [string, number][]; mode: GameMode; track: string; env: string }
   /** người bị loại (sumo hết mạng / bom nổ), place = thứ hạng cuối cùng */
   | { t: 'out'; id: string; place: number }
   /** người đang cầm bom, còn `ms` mili-giây trước khi nổ */

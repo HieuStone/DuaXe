@@ -16,7 +16,7 @@ export class Input implements Controls {
   drift = false;
 
   private keys = new Set<string>();
-  /** Sự kiện bấm 1 lần: 'item', 'horn', 'emote0'..'emote5' */
+  /** Sự kiện bấm 1 lần: 'item', 'skill', 'horn', 'emote0'..'emote5' */
   private pressed = new Set<string>();
   private touch = { left: false, right: false, gas: false, brake: false, drift: false };
 
@@ -28,6 +28,7 @@ export class Input implements Controls {
       if (!e.repeat) {
         if (e.code === 'KeyE' || e.code === 'Enter') this.pressed.add('item');
         if (e.code === 'KeyH') this.pressed.add('horn');
+        if (e.code === 'KeyQ') this.pressed.add('skill');
         const m = /^Digit([1-6])$/.exec(e.code);
         if (m) this.pressed.add(`emote${Number(m[1]) - 1}`);
       }
@@ -43,8 +44,9 @@ export class Input implements Controls {
     this.bindButton('btnDrift', 'drift');
     this.bindTap('itemSlot', 'item');
     this.bindTap('btnHorn', 'horn');
+    this.bindTap('skillSlot', 'skill');
     // Chặn cử chỉ nhấn-giữ (rung + menu) của hệ điều hành trên các nút điều khiển
-    for (const id of ['steerPad', 'btnBrake', 'btnDrift', 'itemSlot', 'btnHorn', 'btnEmote', 'emotePicker']) {
+    for (const id of ['steerPad', 'btnBrake', 'btnDrift', 'itemSlot', 'skillSlot', 'btnHorn', 'btnEmote', 'emotePicker']) {
       document.getElementById(id)?.addEventListener('touchstart', (e) => {
         if (e.cancelable) e.preventDefault();
       }, { passive: false });

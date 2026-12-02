@@ -1,6 +1,6 @@
 import type { Controls } from './input';
 import { MAX_SPEED, type Car } from './car';
-import type { Track } from './track';
+import { PAD_CAR_HALF, PAD_W, type Track } from './track';
 
 /** Bot lái: nhắm vào một điểm phía trước trên đường, giảm ga trước khúc cua gắt, drift để lấy tăng tốc.
  *  `skill` ~ 0.85..1.0 = tỉ lệ tốc độ tối đa bot dám chạy. `lane` = lệch khỏi tim đường cho đỡ dồn cục. */
@@ -15,6 +15,8 @@ export class BotDriver implements Controls {
   private stuckTime = 0;
   private laneLock = 0;
   private reverseTime = 0;
+  /** mỗi bot có "tính cách" riêng khi gặp bệ phóng nhỏ */
+  private padSeed = (Math.random() * 1e9) | 0;
 
   constructor(public skill = 1, public lane = 0) {}
 
@@ -102,6 +104,14 @@ export class BotDriver implements Controls {
 
   update(dt: number, car: Car, track: Track) {
     const speed = car.forwardSpeed;
+    // đang bị lật / bay trên không: đứng yên hay không lái được là bình thường, đừng tính là kẹt
+    if (car.flipTime > 0 || car.airborne) {
+      this.stuckTime = 0;
+      this.reverseTime = 0;
+      this.throttle = car.flipTime > 0 ? 0 : 1;
+      this.drift = false;
+      return;
+    }
 
     // Kẹt vào rào (gần như đứng yên) → lùi lại, đánh lái ngược để quay đầu
     if (this.reverseTime > 0) {
@@ -124,7 +134,7 @@ export class BotDriver implements Controls {
     // Độ cong phía trước → tốc độ mục tiêu
     const bend = this.angleTo(car, track, look * 3);
     const skill = Math.max(0.6, Math.min(1.1, this.skill + this.skillAdjust));
-    const target = MAX_SPEED * skill * (1 - 0.4 * Math.min(1, Math.max(0, Math.abs(bend) - 0.25)));
+    const target = MAX_SPEED * car.stats.speed * skill * (1 - 0.4 * Math.min(1, Math.max(0, Math.abs(bend) - 0.25)));
     if (speed > target + 6) this.throttle = -1;
     else if (speed > target) this.throttle = 0;
     else this.throttle = 1;
@@ -137,6 +147,19 @@ export class BotDriver implements Controls {
       this.throttle = 1;
       this.driftHold += dt;
       if (Math.abs(bend) < 0.18 || this.driftHold > 2.6) this.drift = false;
+    }
+
+    // Bệ phóng nhỏ phía trước: hoặc chạy trọn lên bệ (được tăng tốc), hoặc tránh hẳn ra — không bao giờ lấn nửa chừng (sẽ bị lật)
+    const N = track.count;
+    for (let k = 4; k <= 70; k += 2) {
+      const i = (car.trackIndex + k) % N;
+      const pl = track.padLat[i];
+      if (pl !== pl) continue;
+      const take = ((Math.round(pl * 1000) * 2654435761 + this.padSeed) >>> 0) % 10 < 5;
+      const clear = PAD_W + PAD_CAR_HALF + 1.8;
+      const want = take ? pl : pl > 0 ? pl - clear : pl + clear;
+      this.holdLane(Math.max(-8.5, Math.min(8.5, want)), 0.9);
+      break;
     }
 
     // Thỉnh thoảng đổi làn cho tự nhiên (trừ khi đang nhắm làn ở trạm vật phẩm)

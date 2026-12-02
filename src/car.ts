@@ -6,12 +6,20 @@ export interface World {
   surface(car: Car): void;
   /** Đẩy xe ra khỏi rào/tường (gọi car.hitWall) */
   constrain(car: Car): void;
+  /** Độ cao mặt đường dưới xe (cầu vượt, dốc). Không có = mặt phẳng y = 0 */
+  groundHeight?(car: Car): number;
+  /** Đưa xe về giữa đường (sau khi bị lật) */
+  recenter?(car: Car): void;
 }
 import { buildDriver, type Character, type DriverParts } from './characters';
+import {
+  GHOST_TIME, GIANT_TIME, RAM_TIME, SKILL_BOOST_TIME, SKILL_START_DELAY, SKILLS, statsFromRating,
+  type CarStats, type SkillId,
+} from './skills';
 
 // ---- Thông số vật lý (chỉnh ở đây để đổi "cảm giác lái") ----
-export const MAX_SPEED = 44; // tốc độ tối đa (trước: 32)
-const BOOST_SPEED = 60;
+export const MAX_SPEED = 38; // tốc độ tối đa (đã hạ từ 44 cho dễ kiểm soát)
+const BOOST_SPEED = 52;
 const ACCEL = 30;
 const BOOST_ACCEL = 50;
 const BRAKE = 55;
@@ -25,6 +33,10 @@ const OFFROAD_GRIP = 5;
 const HIGH_SPEED_UNDERSTEER = 0.45;
 const HIGH_SPEED_GRIP_LOSS = 0.55;
 export const CAR_RADIUS = 1.1;
+/** Thông số vật lý thay đổi theo thời tiết (xem weather.ts): mưa → đường trơn */
+export const physics = { gripScale: 1 };
+/** Trọng lực khi xe bay trên không (đơn vị/s²) */
+const GRAVITY = 30;
 
 /** Ngưỡng thời gian drift (giây) cho cấp 1/2/3 và thời gian tăng tốc tương ứng */
 const DRIFT_LEVELS = [0.6, 1.4, 2.4];
@@ -35,6 +47,8 @@ export const DRIFT_COLORS = ['#cfcfcf', '#4fc3ff', '#ff9f43', '#d36bff'];
 export type EffectKind = 'spin' | 'bubble' | 'reverse' | 'chicken' | 'slow';
 const EFFECT_TIME: Record<EffectKind, number> = { spin: 1.2, bubble: 2.2, reverse: 4, chicken: 5, slow: 2.5 };
 export const SHIELD_TIME = 8;
+/** Bị lật (lấn nửa xe lên bệ phóng nhỏ): mất lái bao lâu rồi mới về giữa đường */
+export const FLIP_TIME = 2;
 
 export class Car {
   readonly mesh = new THREE.Group();
@@ -67,11 +81,45 @@ export class Car {
   speedScale = 1;
   /** đang chạy trên mặt băng */
   onIce = false;
+  /** chỉ số riêng của xe (nhân vào vật lý), lấy từ nhân vật */
+  stats: CarStats = { speed: 1, accel: 1, turn: 1, power: 1 };
+  /** hồi chiêu kỹ năng (giây còn lại) */
+  skillCd = 0;
+  giantTime = 0;
+  ghostTime = 0;
+  ramTime = 0;
+  /** kích thước hiện tại (1 = thường, >1 khi hóa khổng lồ), mượt dần */
+  size = 1;
+  /** sự kiện: vừa dùng kỹ năng gì (main.ts đọc rồi xoá) */
+  skillEvent: SkillId | '' = '';
+  private ghostShown = false;
+  private headlight: THREE.Group | null = null;
+  private headlightOn = false;
+  /** đang đi lối tắt số mấy (-1 = đường chính) và mẫu hiện tại trên lối tắt đó */
+  cut = -1;
+  cutIndex = 0;
+  /** sau khi rơi khỏi lối tắt: chỉ số đường chính sẽ được đưa về khi hết thời gian rơi (-1 = không) */
+  respawnAt = -1;
+  /** bot không biết đi lối tắt → không bao giờ lọt vào lối tắt */
+  noCut = false;
+  /** đang bay trên không (nhảy bệ phóng, hết dốc cầu...) */
+  airborne = false;
+  /** vận tốc thẳng đứng khi đang bay */
+  vy = 0;
+  /** vận tốc thẳng đứng của mặt đường xe đang bám (cho lúc rời mặt đường) */
+  private vyGround = 0;
+  private lastY = 0;
+  private vySmooth = 0;
   /** bị tông: mất lái trong `stunTime` giây, xe bị xoay theo `yawRate` */
   stunTime = 0;
   yawRate = 0;
   /** sự kiện: vừa bị tông mạnh (main.ts đọc rồi xoá) */
   stunEvent = 0;
+  /** đang bị lật ngửa (giây còn lại); hết giờ thì về giữa đường */
+  flipTime = 0;
+  /** sự kiện: vừa bị lật (main.ts đọc rồi xoá) */
+  flipEvent = 0;
+  private flipVis = 0;
 
   // --- Hiệu ứng vật phẩm (số giây còn lại)
   spinTime = 0;
@@ -121,6 +169,8 @@ export class Car {
   /** Dựng lại xe F1 + tay đua theo nhân vật đã chọn */
   setCharacter(ch: Character) {
     this.character = ch;
+    this.stats = statsFromRating(ch.rating);
+    this.ghostShown = false;
     this.body.clear();
     this.wheels = [];
     this.frontPivots = [];
@@ -198,6 +248,24 @@ export class Car {
       box(Math.abs(x) - 0.35, 0.05, 0.08, dark, x / 2 + Math.sign(x) * 0.1, r, z);
     }
 
+    // đèn pha (chỉ hiện khi trời tối / mưa / sương mù)
+    this.headlight = new THREE.Group();
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(3.6, 15, 16, 1, true).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: '#fff2b8', transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+      }),
+    );
+    beam.position.set(0, 0.55, 2.5 + 7.5);
+    this.headlight.add(beam);
+    for (const sx of [-0.62, 0.62]) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: '#fffbe0' }));
+      lamp.position.set(sx, 0.52, 2.45);
+      this.headlight.add(lamp);
+    }
+    this.headlight.visible = this.headlightOn;
+    this.body.add(this.headlight);
+
     // tay đua chibi
     this.driver = buildDriver(ch);
     this.driver.root.position.set(0, 0.62, 0.05);
@@ -221,13 +289,124 @@ export class Car {
     this.drifting = false;
     this.driftTime = this.boostTime = 0;
     this.visualYaw = this.hop = this.hopVel = 0;
+    this.airborne = false;
+    this.vy = this.vyGround = this.vySmooth = 0;
+    this.lastY = pos.y;
     this.spinTime = this.bubbleTime = this.reverseTime = this.chickenTime = this.slowTime = this.shieldTime = 0;
     this.stunTime = this.yawRate = 0;
-    this.pos.y = 0;
+    this.flipTime = this.flipVis = 0;
+    this.giantTime = this.ghostTime = this.ramTime = 0;
+    this.cut = -1;
+    this.respawnAt = -1;
+    this.skillCd = SKILL_START_DELAY;
+    this.size = 1;
+    this.skillEvent = '';
+  }
+
+  /** Hệ số lực húc: nặng, khổng lồ, đang húc ủi thì đâm mạnh hơn */
+  get attackMul() {
+    return this.stats.power * (this.giantTime > 0 ? 1.9 : 1) * (this.ramTime > 0 ? 1.7 : 1);
+  }
+
+  get skillReady() {
+    return this.skillCd <= 0 && !this.disabled;
+  }
+
+  /**
+   * Dùng kỹ năng đặc biệt: áp phần ảnh hưởng lên chính xe này và bắt đầu hồi chiêu.
+   * Phần tác động lên xe khác / thả vật (sóng chấn động, mưa chuối) do main.ts xử lý theo `skillEvent`.
+   */
+  useSkill(): boolean {
+    if (!this.skillReady) return false;
+    const id = this.character.skill;
+    if (id === 'jump' && this.airborne) return false;
+    const fx = Math.sin(this.heading);
+    const fz = Math.cos(this.heading);
+    switch (id) {
+      case 'giant':
+        this.giantTime = GIANT_TIME;
+        break;
+      case 'boost':
+        this.boostTime = Math.max(this.boostTime, SKILL_BOOST_TIME);
+        this.boostFired = 3;
+        break;
+      case 'jump':
+        this.airborne = true;
+        this.vy = 15;
+        this.hopVel = 4;
+        this.boostTime = Math.max(this.boostTime, 0.7);
+        this.boostFired = 1;
+        break;
+      case 'ghost':
+        this.ghostTime = GHOST_TIME;
+        break;
+      case 'shield':
+        this.shieldTime = 6;
+        break;
+      case 'dash':
+        this.ramTime = RAM_TIME;
+        this.stunTime = 0;
+        this.yawRate = 0;
+        this.boostTime = Math.max(this.boostTime, 1.4);
+        this.vel.x += fx * 14;
+        this.vel.z += fz * 14;
+        this.boostFired = 2;
+        break;
+      default:
+        break; // shock, banana: main.ts
+    }
+    this.skillCd = SKILLS[id].cooldown;
+    this.skillEvent = id;
+    return true;
+  }
+
+  /** Đặt xe lại một chỗ đứng yên, hướng `heading` (dùng sau khi lật) */
+  placeAt(x: number, y: number, z: number, heading: number, trackIndex: number) {
+    this.pos.set(x, y, z);
+    this.vel.set(0, 0, 0);
+    this.heading = heading;
+    this.forwardSpeed = this.lateralSpeed = 0;
+    this.trackIndex = trackIndex;
+    this.airborne = false;
+    this.vy = this.vyGround = 0;
+    this.yawRate = 0;
+    this.stunTime = 0;
+    this.lastY = y;
+  }
+
+  /** Rơi khỏi lối tắt (mép cầu / hố): mất lái rồi bị đưa về đường chính tại mẫu `mainIdx` */
+  cutFall(mainIdx: number) {
+    if (this.flipTime > 0) return;
+    this.flipTime = 1.4;
+    this.flipEvent = 2;
+    this.respawnAt = mainIdx;
+    this.cut = -1;
+    this.trackIndex = mainIdx;
+    if (this.drifting) this.endDrift(false);
+    this.boostTime = 0;
+    this.vel.multiplyScalar(0.5);
+    this.bump = 1;
+  }
+
+  /** Lật xe: nảy lên, mất lái `FLIP_TIME` giây rồi về giữa đường */
+  flip() {
+    if (this.flipTime > 0) return;
+    this.flipTime = FLIP_TIME;
+    this.flipEvent = 1;
+    if (this.drifting) this.endDrift(false);
+    this.boostTime = 0;
+    this.vel.multiplyScalar(0.55);
+    if (!this.airborne) {
+      this.airborne = true;
+      this.vy = 6;
+    }
+    this.bump = 1;
+    this.impact = Math.max(this.impact, 0.8);
   }
 
   /** Dính hiệu ứng xấu. Trả về false nếu khiên đã chặn. */
   applyEffect(kind: EffectKind): boolean {
+    if (this.ghostTime > 0) return false; // bóng ma không dính gì
     if (this.shieldTime > 0) {
       this.shieldTime = 0;
       return false;
@@ -246,6 +425,10 @@ export class Car {
 
   /** Bị xe khác đâm: nhận lực (ix, iz) → văng đi, mất lái tuỳ độ mạnh */
   receiveBump(ix: number, iz: number) {
+    // khổng lồ gần như không bị đẩy; đang húc ủi thì chỉ bị đẩy một nửa
+    const k = this.giantTime > 0 ? 0.2 : this.ramTime > 0 ? 0.5 : 1;
+    ix *= k;
+    iz *= k;
     const mag = Math.hypot(ix, iz);
     if (mag < 0.3) return;
     this.vel.x += ix;
@@ -262,7 +445,7 @@ export class Car {
 
   /** Bị tông: mất lái một chút, xe bị xoay đầu. Khiên chống được. */
   stun(time: number, yaw = 0) {
-    if (this.shieldTime > 0 || this.disabled) return;
+    if (this.shieldTime > 0 || this.disabled || this.giantTime > 0 || this.ramTime > 0) return;
     this.stunTime = Math.max(this.stunTime, time);
     this.yawRate += yaw;
     if (this.drifting) this.endDrift(false);
@@ -271,7 +454,7 @@ export class Car {
 
   /** Đang bị xoay vòng / kẹt trong bong bóng → mất lái */
   get disabled() {
-    return this.spinTime > 0 || this.bubbleTime > 0;
+    return this.spinTime > 0 || this.bubbleTime > 0 || this.flipTime > 0;
   }
 
   get driftLevel(): number {
@@ -322,7 +505,15 @@ export class Car {
     this.chickenTime = dec(this.chickenTime);
     this.slowTime = dec(this.slowTime);
     this.shieldTime = dec(this.shieldTime);
+    this.giantTime = dec(this.giantTime);
+    this.ghostTime = dec(this.ghostTime);
+    this.ramTime = dec(this.ramTime);
+    this.skillCd = dec(this.skillCd);
     this.stunTime = dec(this.stunTime);
+    if (this.flipTime > 0) {
+      this.flipTime = dec(this.flipTime);
+      if (this.flipTime <= 0) world.recenter?.(this);
+    }
     const disabled = this.disabled;
     const stunned = this.stunTime > 0;
     let steer = disabled ? 0 : ctl.steer * (this.reverseTime > 0 ? -1 : 1);
@@ -341,7 +532,7 @@ export class Car {
     const speedAbs = Math.abs(this.forwardSpeed);
 
     // --- Drift: giữ nút drift + đang lái + đủ tốc độ
-    if (driftBtn && !this.drifting && Math.abs(steer) > 0.3 && this.forwardSpeed > 10) {
+    if (driftBtn && !this.drifting && !this.airborne && Math.abs(steer) > 0.3 && this.forwardSpeed > 10) {
       this.drifting = true;
       this.driftDir = Math.sign(steer);
       this.driftTime = 0;
@@ -358,8 +549,9 @@ export class Car {
       turn = this.driftDir * TURN_RATE * (0.75 + 0.5 * s);
     } else {
       const sf = Math.min(1, speedAbs / 6) * (1 - HIGH_SPEED_UNDERSTEER * Math.min(1, speedAbs / MAX_SPEED));
-      turn = steer * TURN_RATE * sf * (this.forwardSpeed >= 0 ? 1 : -1);
+      turn = steer * TURN_RATE * this.stats.turn * sf * (this.forwardSpeed >= 0 ? 1 : -1);
     }
+    if (this.airborne) turn *= 0.35; // trên không lái rất yếu
     this.heading += turn * dt;
 
     const fx = Math.sin(this.heading);
@@ -372,15 +564,17 @@ export class Car {
     // --- Mặt đường
     world.surface(this);
 
-    const boostSpeed = BOOST_SPEED * this.speedScale;
-    let max = (this.boostTime > 0 ? BOOST_SPEED : MAX_SPEED) * this.speedScale;
+    const boostSpeed = BOOST_SPEED * this.speedScale * this.stats.speed;
+    let max = (this.boostTime > 0 ? BOOST_SPEED : MAX_SPEED) * this.speedScale * this.stats.speed;
     if (this.offroad && this.boostTime <= 0) max *= 0.5;
     if (this.chickenTime > 0) max *= 0.6;
     if (this.slowTime > 0) max *= 0.5;
 
     // --- Ga / phanh
-    if (throttle > 0) {
-      if (vf < max) vf += ACCEL * throttle * dt * (this.onIce ? 0.7 : 1);
+    if (this.airborne) {
+      // giữa không trung: không có ga/phanh/ma sát, giữ nguyên đà
+    } else if (throttle > 0) {
+      if (vf < max) vf += ACCEL * this.stats.accel * throttle * dt * (this.onIce ? 0.7 : 1);
     } else if (throttle < 0) {
       if (vf > 0.5) vf -= BRAKE * dt;
       else if (vf > -REVERSE_MAX) vf -= ACCEL * 0.6 * dt;
@@ -390,7 +584,7 @@ export class Car {
     if (this.drifting) vf -= 1.5 * dt;
 
     if (this.boostTime > 0) {
-      vf = Math.max(vf, Math.min(vf + BOOST_ACCEL * dt, boostSpeed));
+      vf = Math.max(vf, Math.min(vf + BOOST_ACCEL * this.stats.accel * dt, boostSpeed));
       this.boostTime -= dt;
     }
     if (vf > max) vf -= (vf - max) * Math.min(1, 2.5 * dt);
@@ -398,15 +592,22 @@ export class Car {
     // --- Độ bám: lực ngang giảm dần (thấp khi drift → xe trượt)
     const speedRatio = Math.min(1.3, Math.abs(vf) / MAX_SPEED);
     const highSpeed = Math.max(0, speedRatio - 0.5) / 0.5; // 0 dưới 50% tốc độ, 1 ở tốc độ tối đa
-    const grip = this.drifting
+    let grip = this.airborne
+      ? 0.4
+      : this.drifting
       ? DRIFT_GRIP
       : (this.offroad ? OFFROAD_GRIP : GRIP) * (1 - HIGH_SPEED_GRIP_LOSS * Math.min(1, highSpeed));
+    grip *= physics.gripScale;
     // bị đâm (đang mất lái) → bánh trượt, xe văng đi xa thay vì dừng ngay
     const stunSlide = this.stunTime > 0 ? 0.15 : 1;
     vl *= Math.exp(-grip * (this.onIce ? (this.drifting ? 0.6 : 0.28) : 1) * stunSlide * dt);
     if (this.spinTime > 0) vf *= Math.exp(-2.2 * dt);
     // đang văng đi do bị đâm: hãm dần để không trượt quá xa
     if (this.stunTime > 0) vf *= Math.exp(-2.4 * dt);
+    if (this.flipTime > 0) {
+      vf *= Math.exp(-2.5 * dt);
+      vl *= Math.exp(-2.5 * dt);
+    }
     if (this.bubbleTime > 0) {
       vf *= Math.exp(-5 * dt);
       vl *= Math.exp(-5 * dt);
@@ -415,10 +616,69 @@ export class Car {
     this.vel.set(fx * vf + lx * vl, 0, fz * vf + lz * vl);
     this.forwardSpeed = vf;
     this.lateralSpeed = vl;
+    const prevX = this.pos.x;
+    const prevZ = this.pos.z;
     this.pos.addScaledVector(this.vel, dt);
 
     // --- Va chạm rào chắn / tường
     world.constrain(this);
+
+    // --- Chiều thẳng đứng: bám mặt đường hoặc bay
+    const g = world.groundHeight ? world.groundHeight(this) : 0;
+    // mặt đường đột ngột cao hơn nhiều (đâm vào vách dốc bệ phóng khi đi lùi) = tường chắn, không phải bậc thang
+    if (!this.airborne && g > this.pos.y + 1.2) {
+      this.pos.x = prevX;
+      this.pos.z = prevZ;
+      this.vel.set(0, 0, 0);
+      this.forwardSpeed = this.lateralSpeed = 0;
+      this.vyGround = 0;
+      this.bump = Math.max(this.bump, 0.4);
+      return;
+    }
+    this.stepVertical(dt, g);
+  }
+
+  /**
+   * Bám theo độ cao mặt đường `g`. Mặt đường tụt xuống nhanh hơn rơi tự do (hết dốc bệ phóng,
+   * đỉnh dốc cầu khi chạy nhanh) thì xe rời mặt đường và bay theo vận tốc thẳng đứng đang có.
+   */
+  private stepVertical(dt: number, g: number) {
+    if (this.airborne) {
+      this.vy -= GRAVITY * dt;
+      this.pos.y += this.vy * dt;
+      if (this.pos.y <= g && this.vy <= 0) this.land(g);
+      return;
+    }
+    // vận tốc bật lên khi rời mặt đường: không thể lớn hơn mức dốc × tốc độ chạy (xe đứng yên thì không bắn lên trời)
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    const vyTake = Math.min(this.vyGround, 0.45 * hs + 2);
+    const freeFall = this.pos.y + vyTake * dt - 0.5 * GRAVITY * dt * dt;
+    if (g < freeFall - 0.05) {
+      this.airborne = true;
+      this.vy = vyTake;
+      if (this.drifting) this.endDrift(false);
+      return;
+    }
+    const rate = (g - this.pos.y) / dt;
+    this.vyGround += (rate - this.vyGround) * Math.min(1, dt * 25);
+    this.vyGround = Math.max(-30, Math.min(30, this.vyGround));
+    this.pos.y = g;
+  }
+
+  private land(g: number) {
+    const v = -this.vy;
+    this.pos.y = g;
+    this.vy = 0;
+    this.vyGround = 0;
+    this.airborne = false;
+    if (v > 5) {
+      const k = Math.min(1, v / 18);
+      this.bump = Math.max(this.bump, k);
+      this.impact = Math.max(this.impact, k);
+      this.hopVel = Math.min(5, v * 0.25);
+      this.vel.multiplyScalar(1 - Math.min(0.15, (v - 5) * 0.012));
+      this.forwardSpeed *= 1 - Math.min(0.15, (v - 5) * 0.012);
+    }
   }
 
   updateVisual(dt: number, time: number) {
@@ -437,7 +697,12 @@ export class Car {
 
     const targetRoll = THREE.MathUtils.clamp(-this.lateralSpeed * 0.015 - this.steerInput * 0.04, -0.15, 0.15);
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
-    const targetPitch = this.boostTime > 0 ? -0.06 : 0;
+    // nhìn theo độ dốc: đầu xe ngóc lên khi leo dốc / bay lên, chúi xuống khi rơi (cũng đúng cho xe người khác)
+    const vyRaw = dt > 0 ? (this.pos.y - this.lastY) / dt : 0;
+    this.lastY = this.pos.y;
+    this.vySmooth += (THREE.MathUtils.clamp(vyRaw, -25, 25) - this.vySmooth) * Math.min(1, dt * 10);
+    const slope = -Math.atan2(this.vySmooth, Math.max(8, Math.abs(this.forwardSpeed))) * 0.9;
+    const targetPitch = (this.boostTime > 0 ? -0.06 : 0) + THREE.MathUtils.clamp(slope, -0.6, 0.6);
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 6);
 
     const shake = this.offroad && Math.abs(this.forwardSpeed) > 3 ? Math.sin(time * 60) * 0.05 : 0;
@@ -465,11 +730,19 @@ export class Car {
       this.chicken.rotation.set(0, spinOffset, Math.sin(time * 18) * 0.18);
       this.chicken.position.y = Math.abs(Math.sin(time * 18)) * 0.25 + lift;
     }
-    this.stars.visible = this.reverseTime > 0 || this.stunTime > 0;
+    // kỹ năng: khổng lồ (phóng to mượt) và bóng ma (xe trong suốt)
+    this.size += ((this.giantTime > 0 ? 1.8 : 1) - this.size) * Math.min(1, dt * 6);
+    this.mesh.scale.setScalar(this.size);
+    const ghost = this.ghostTime > 0;
+    if (ghost !== this.ghostShown) this.setGhostVisual(ghost);
+    this.stars.visible = this.reverseTime > 0 || this.stunTime > 0 || this.flipTime > 0;
     if (this.stars.visible) this.stars.rotation.y = time * 5;
 
-    this.body.position.y = this.hop + shake + lift;
-    this.body.rotation.set(this.pitch, this.visualYaw + spinOffset, this.roll);
+    // lật ngửa: xoay nửa vòng quanh trục dọc, nảy lên rồi nằm úp
+    this.flipVis += ((this.flipTime > 0 && this.respawnAt < 0 ? 1 : 0) - this.flipVis) * Math.min(1, dt * 9);
+    const flipLift = this.flipVis * 1.0 + Math.sin(Math.PI * this.flipVis) * 0.9;
+    this.body.position.y = this.hop + shake + lift + flipLift;
+    this.body.rotation.set(this.pitch, this.visualYaw + spinOffset, this.roll + Math.PI * this.flipVis);
 
     const spin = (this.forwardSpeed * dt) / 0.55;
     for (const w of this.wheels) w.rotation.x += spin;
@@ -494,6 +767,26 @@ export class Car {
     this.bump = Math.max(0, this.bump - dt * 3);
   }
 
+  setHeadlights(on: boolean) {
+    this.headlightOn = on;
+    if (this.headlight) this.headlight.visible = on;
+  }
+
+  private setGhostVisual(on: boolean) {
+    this.ghostShown = on;
+    this.body.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) {
+        if (mat.userData.op === undefined) mat.userData.op = mat.opacity;
+        const base = mat.userData.op as number;
+        mat.transparent = on || base < 1;
+        mat.opacity = on ? Math.min(base, 0.32) : base;
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
   /** Trạng thái gọn để gửi qua mạng (xem CarState trong net/protocol.ts) */
   netState(throttle: number, lapsDone: number): number[] {
     const r = (v: number) => Math.round(v * 100) / 100;
@@ -508,7 +801,7 @@ export class Car {
 
   /** Áp trạng thái nhận từ mạng; x/z/heading đã được nội suy cho mượt */
   applyNetState(s: number[], x: number, z: number, heading: number) {
-    this.pos.set(x, 0, z);
+    this.pos.set(x, this.pos.y, z); // độ cao do main.ts đặt (nội suy riêng)
     this.heading = heading;
     this.vel.set(s[3], 0, s[4]);
     this.forwardSpeed = s[5];
@@ -556,21 +849,30 @@ export interface BumpImpulse {
  * (máy của b tự áp lực đó lên xe mình khi nhận tin nhắn).
  */
 export function collideCars(a: Car, b: Car, remoteB = false, power = 0.85, recoil = 0.12): BumpImpulse | null {
+  if (Math.abs(a.pos.y - b.pos.y) > 3) return null; // một xe trên cầu, một xe dưới cầu
+  if (a.bubbleTime > 0 || b.bubbleTime > 0) return null; // xe trong bong bóng nổi lên cao: xe khác chạy xuyên qua bên dưới
+  if (a.ghostTime > 0 || b.ghostTime > 0) return null; // bóng ma đi xuyên qua mọi xe
   const dx = b.pos.x - a.pos.x;
   const dz = b.pos.z - a.pos.z;
   const d2 = dx * dx + dz * dz;
-  const minD = 2.5;
+  const minD = 1.25 * (a.size + b.size); // xe khổng lồ chiếm nhiều chỗ hơn
   if (d2 >= minD * minD || d2 < 1e-6) return null;
   const d = Math.sqrt(d2);
   const nx = dx / d;
   const nz = dz / d;
-  // tách 2 xe ra (xe người khác thì chỉ đẩy xe mình)
-  const push = remoteB ? minD - d : (minD - d) / 2;
-  a.pos.x -= nx * push;
-  a.pos.z -= nz * push;
+  // tách 2 xe ra (xe người khác thì chỉ đẩy xe mình); xe khổng lồ / húc ủi ít bị đẩy
+  const heavy = (c: Car) => c.giantTime > 0 || c.ramTime > 0;
+  let pushA = remoteB ? minD - d : (minD - d) / 2;
+  let pushB = (minD - d) / 2;
+  if (!remoteB && heavy(a) !== heavy(b)) {
+    pushA = heavy(a) ? (minD - d) * 0.15 : (minD - d) * 0.85;
+    pushB = minD - d - pushA;
+  }
+  a.pos.x -= nx * pushA;
+  a.pos.z -= nz * pushA;
   if (!remoteB) {
-    b.pos.x += nx * push;
-    b.pos.z += nz * push;
+    b.pos.x += nx * pushB;
+    b.pos.z += nz * pushB;
   }
   const rel = (a.vel.x - b.vel.x) * nx + (a.vel.z - b.vel.z) * nz;
   if (rel <= 0) return null;
@@ -578,22 +880,27 @@ export function collideCars(a: Car, b: Car, remoteB = false, power = 0.85, recoi
   // tốc độ mỗi xe đang lao vào xe kia
   const aIn = Math.max(0, a.vel.x * nx + a.vel.z * nz);
   const bIn = Math.max(0, -(b.vel.x * nx + b.vel.z * nz));
+  const powerA = power * a.attackMul;
+  const powerB = power * b.attackMul;
+  // xe khổng lồ / húc ủi lao qua gần như không mất đà
+  const recoilA = heavy(a) ? -0.9 : recoil;
+  const recoilB = heavy(b) ? -0.9 : recoil;
 
   // a mất đà lao vào + nảy lại nhẹ
-  a.vel.x -= nx * aIn * (1 + recoil);
-  a.vel.z -= nz * aIn * (1 + recoil);
+  a.vel.x -= nx * aIn * (1 + recoilA);
+  a.vel.z -= nz * aIn * (1 + recoilA);
   if (aIn > 3) a.bump = Math.max(a.bump, Math.min(0.5, aIn / 30));
 
   if (remoteB) {
-    const give = aIn * power;
+    const give = aIn * powerA;
     return give > 0.5 ? { ix: nx * give, iz: nz * give } : null;
   }
   // b (cùng máy) cũng mất đà lao vào của nó
-  b.vel.x += nx * bIn * (1 + recoil);
-  b.vel.z += nz * bIn * (1 + recoil);
+  b.vel.x += nx * bIn * (1 + recoilB);
+  b.vel.z += nz * bIn * (1 + recoilB);
   // mỗi xe nhận lực đâm từ đà của xe kia
-  b.receiveBump(nx * aIn * power, nz * aIn * power);
-  a.receiveBump(-nx * bIn * power, -nz * bIn * power);
+  b.receiveBump(nx * aIn * powerA, nz * aIn * powerA);
+  a.receiveBump(-nx * bIn * powerB, -nz * bIn * powerB);
   return null;
 }
 

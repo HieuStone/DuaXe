@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  ENV_IDS,
   GAME_MODES,
   MAX_PLAYERS,
   TRACK_IDS,
@@ -76,6 +77,8 @@ interface Room {
   endTimer: NodeJS.Timeout | null;
   mode: GameMode;
   track: string;
+  /** 'auto' hoặc id thời tiết do chủ phòng chọn */
+  env: string;
   bomb: { holder: string; until: number; timer: NodeJS.Timeout | null; prev: string; prevAt: number; lastPass: number };
 }
 
@@ -123,6 +126,7 @@ function lobbyInfo(room: Room): LobbyInfo {
     phase: room.phase,
     mode: room.mode,
     track: room.track,
+    env: room.env,
   };
 }
 
@@ -183,7 +187,9 @@ function startRace(room: Room) {
     grid.push([p.id, slot++]);
   }
   clearBomb(room);
-  broadcast(room, { t: 'countdown', grid, mode: room.mode, track: room.track });
+  // 'auto': mỗi trận một thời tiết ngẫu nhiên, gửi kết quả cho mọi người cùng thấy
+  const env = ENV_IDS.includes(room.env) ? room.env : ENV_IDS[Math.floor(Math.random() * ENV_IDS.length)];
+  broadcast(room, { t: 'countdown', grid, mode: room.mode, track: room.track, env });
   if (room.mode === 'bomb') room.bomb.timer = setTimeout(() => giveBomb(room), BOMB_FIRST_DELAY);
   broadcast(room, { t: 'lobby', ...lobbyInfo(room) });
   console.log(`[${room.code}] bắt đầu đua với ${grid.length} người`);
@@ -269,7 +275,7 @@ wss.on('connection', (ws) => {
         let r: Room | undefined;
         if (m.t === 'create') {
           r = {
-            code: newCode(), players: new Map(), hostId: '', phase: 'lobby', finishCount: 0, endTimer: null, mode: 'race', track: TRACK_IDS[0],
+            code: newCode(), players: new Map(), hostId: '', phase: 'lobby', finishCount: 0, endTimer: null, mode: 'race', track: TRACK_IDS[0], env: 'auto',
             bomb: { holder: '', until: 0, timer: null, prev: '', prevAt: 0, lastPass: 0 },
           };
           rooms.set(r.code, r);
@@ -329,6 +335,12 @@ wss.on('connection', (ws) => {
         broadcast(room, { t: 'bomb', holder: to.id, ms: Math.max(0, b.until - now) });
         break;
       }
+      case 'env':
+        if (room && me && room.hostId === me.id && room.phase === 'lobby' && (m.env === 'auto' || ENV_IDS.includes(m.env))) {
+          room.env = m.env;
+          broadcast(room, { t: 'lobby', ...lobbyInfo(room) });
+        }
+        break;
       case 'start':
         if (room && me && room.hostId === me.id && room.phase === 'lobby') startRace(room);
         break;

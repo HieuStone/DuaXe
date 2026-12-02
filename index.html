@@ -28,6 +28,11 @@
         <span id="itemIcon"></span>
         <small class="key">E</small>
       </button>
+      <button id="skillSlot" class="cooling" title="Kỹ năng đặc biệt (Q)">
+        <span id="skillIcon"></span>
+        <i id="skillCd"></i>
+        <small class="key">Q</small>
+      </button>
       <div id="social">
         <button id="btnHorn" class="soc" title="Bấm còi (H)">📯</button>
         <button id="btnEmote" class="soc" title="Emoji (phím 1-6)">😀</button>
@@ -45,7 +50,7 @@
     <div id="bombWarn" class="hidden"></div>
 
     <div id="help">
-      ← → lái · ↑ ga · ↓ phanh/lùi · <b>SPACE</b> drift · <b>E</b> vật phẩm · <b>H</b> còi · <b>1-6</b> emoji
+      ← → lái · ↑ ga · ↓ phanh/lùi · <b>SPACE</b> drift · <b>E</b> vật phẩm · <b>Q</b> kỹ năng xe · <b>H</b> còi · <b>1-6</b> emoji
       <br /><small>Giữ drift khi vào cua → tia lửa xanh → cam → tím → nhả ra để tăng tốc!</small>
     </div>
 
@@ -79,7 +84,12 @@
         <div id="modeList"></div>
         <div id="modeDesc"></div>
         <div id="trackList"></div>
+        <div id="envList"></div>
         <div id="charName"></div>
+        <div id="charInfo">
+          <div id="charSkill"></div>
+          <div id="charStats"></div>
+        </div>
         <div id="charList"></div>
         <div class="menu-actions" id="menuActions">
           <div id="serverStatus"></div>

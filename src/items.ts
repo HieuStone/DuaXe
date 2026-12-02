@@ -65,7 +65,7 @@ export function rollArenaItem(kind: 'sumo' | 'bomb', rand = Math.random): ItemKi
 
 // ------------------------------------------------------------------ hộp quà
 
-const BOX_LANES = [-5, -1.7, 1.7, 5];
+const BOX_LANES = [-6.6, -2.2, 2.2, 6.6];
 const RESPAWN = 3;
 const PICK_RADIUS = 2.2;
 
@@ -165,7 +165,7 @@ export class ItemBoxes {
 
 // ------------------------------------------------------------------ trạm chọn vật phẩm (trên đoạn thẳng)
 
-export const GATE_LANES = [-5.4, -1.8, 1.8, 5.4];
+export const GATE_LANES = [-7.2, -2.4, 2.4, 7.2];
 const LANE_COLORS = ['#ff4d5a', '#ffe14d', '#4fc3ff', '#7dff8a'];
 const GATE_PICK_RADIUS = 2.0;
 

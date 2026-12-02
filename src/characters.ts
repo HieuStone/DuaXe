@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CarRating, SkillId } from './skills';
 
 export type EarType = 'round' | 'pointy' | 'long' | 'frog' | 'side';
 
@@ -22,17 +23,21 @@ export interface Character {
   earTip?: string;
   /** Heo: mũi dẹt có 2 lỗ mũi */
   snout?: boolean;
+  /** chỉ số xe (thang 1–5) */
+  rating: CarRating;
+  /** kỹ năng đặc biệt (bấm Q) */
+  skill: SkillId;
 }
 
 export const CHARACTERS: Character[] = [
-  { id: 'bear', name: 'Gấu Nâu', emoji: '🐻', horn: 200, fur: '#a86b3c', muzzle: '#f1d2a9', earInner: '#7a4a26', ear: 'round', car: '#ff4d5a', accent: '#ffe14d' },
-  { id: 'cat', name: 'Mèo Cam', emoji: '🐱', horn: 560, fur: '#ffa53a', muzzle: '#fff1dc', earInner: '#ff8fa3', ear: 'pointy', car: '#4fc3ff', accent: '#ffffff' },
-  { id: 'bunny', name: 'Thỏ Bông', emoji: '🐰', horn: 760, fur: '#f5f5f5', muzzle: '#ffffff', earInner: '#ff9fb8', ear: 'long', car: '#ff8fd0', accent: '#7d5cff' },
-  { id: 'fox', name: 'Cáo Lửa', emoji: '🦊', horn: 440, fur: '#ff6a1f', muzzle: '#ffffff', earInner: '#3b2a20', ear: 'pointy', car: '#ff9f1a', accent: '#222233', earTip: '#2b2b2b' },
-  { id: 'panda', name: 'Gấu Trúc', emoji: '🐼', horn: 300, fur: '#ffffff', muzzle: '#ffffff', earInner: '#222222', ear: 'round', car: '#2ecc71', accent: '#111111', panda: true },
-  { id: 'frog', name: 'Ếch Xanh', emoji: '🐸', horn: 150, fur: '#6fd34a', muzzle: '#c9f2a0', earInner: '#6fd34a', ear: 'frog', car: '#9b59ff', accent: '#ffe14d' },
-  { id: 'pig', name: 'Heo Hồng', emoji: '🐷', horn: 250, fur: '#ffb3c8', muzzle: '#ff8fae', earInner: '#ff7fa3', ear: 'pointy', car: '#ff5fa2', accent: '#ffffff', snout: true },
-  { id: 'monkey', name: 'Khỉ Con', emoji: '🐵', horn: 640, fur: '#8a5a33', muzzle: '#f3d1a8', earInner: '#f3d1a8', ear: 'side', car: '#ffb020', accent: '#4a2c16' },
+  { id: 'bear', name: 'Gấu Nâu', emoji: '🐻', horn: 200, fur: '#a86b3c', muzzle: '#f1d2a9', earInner: '#7a4a26', ear: 'round', car: '#ff4d5a', accent: '#ffe14d', skill: 'giant', rating: { speed: 3, accel: 2, handling: 2, weight: 5 } },
+  { id: 'cat', name: 'Mèo Cam', emoji: '🐱', horn: 560, fur: '#ffa53a', muzzle: '#fff1dc', earInner: '#ff8fa3', ear: 'pointy', car: '#4fc3ff', accent: '#ffffff', skill: 'boost', rating: { speed: 4, accel: 4, handling: 3, weight: 1 } },
+  { id: 'bunny', name: 'Thỏ Bông', emoji: '🐰', horn: 760, fur: '#f5f5f5', muzzle: '#ffffff', earInner: '#ff9fb8', ear: 'long', car: '#ff8fd0', accent: '#7d5cff', skill: 'jump', rating: { speed: 3, accel: 3, handling: 4, weight: 2 } },
+  { id: 'fox', name: 'Cáo Lửa', emoji: '🦊', horn: 440, fur: '#ff6a1f', muzzle: '#ffffff', earInner: '#3b2a20', ear: 'pointy', car: '#ff9f1a', accent: '#222233', earTip: '#2b2b2b', skill: 'ghost', rating: { speed: 5, accel: 3, handling: 2, weight: 2 } },
+  { id: 'panda', name: 'Gấu Trúc', emoji: '🐼', horn: 300, fur: '#ffffff', muzzle: '#ffffff', earInner: '#222222', ear: 'round', car: '#2ecc71', accent: '#111111', panda: true, skill: 'shield', rating: { speed: 2, accel: 3, handling: 3, weight: 4 } },
+  { id: 'frog', name: 'Ếch Xanh', emoji: '🐸', horn: 150, fur: '#6fd34a', muzzle: '#c9f2a0', earInner: '#6fd34a', ear: 'frog', car: '#9b59ff', accent: '#ffe14d', skill: 'shock', rating: { speed: 3, accel: 3, handling: 5, weight: 1 } },
+  { id: 'pig', name: 'Heo Hồng', emoji: '🐷', horn: 250, fur: '#ffb3c8', muzzle: '#ff8fae', earInner: '#ff7fa3', ear: 'pointy', car: '#ff5fa2', accent: '#ffffff', snout: true, skill: 'dash', rating: { speed: 2, accel: 5, handling: 2, weight: 3 } },
+  { id: 'monkey', name: 'Khỉ Con', emoji: '🐵', horn: 640, fur: '#8a5a33', muzzle: '#f3d1a8', earInner: '#f3d1a8', ear: 'side', car: '#ffb020', accent: '#4a2c16', skill: 'banana', rating: { speed: 4, accel: 3, handling: 4, weight: 1 } },
 ];
 
 export function getCharacter(id: string | null): Character {
