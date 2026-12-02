@@ -34,7 +34,8 @@ export interface RaceResult {
  * Trạng thái xe gửi 20 lần/giây, dạng mảng cho gọn:
  * [x, z, heading, vx, vz, forwardSpeed, lateralSpeed, flags, driftTime, boostTime, steer, throttle, lapsDone, trackIndex,
  *  spinTime, bubbleTime, reverseTime, chickenTime, slowTime, shieldTime,
- *  lives, posY, stunTime, flipTime, giantTime, ghostTime]
+ *  lives, posY, stunTime, flipTime, giantTime, ghostTime, sentAt]
+ * sentAt = performance.now() (ms) của máy gửi, để máy nhận xếp gói theo giờ gửi thay vì giờ đến.
  * Thêm trường mới nhớ kiểm tra MAX_STATE_LEN trong server/index.ts.
  * flags: bit0 = drifting, bit1 = offroad, bit2 = driftDir > 0
  */

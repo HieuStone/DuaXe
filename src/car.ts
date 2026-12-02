@@ -62,6 +62,10 @@ export class Car {
   pos = new THREE.Vector3();
   vel = new THREE.Vector3();
   heading = 0;
+  /** vị trí / hướng ở bước vật lý trước + tỉ lệ nội suy khi vẽ (1 = vẽ đúng `pos`, dùng cho xe người khác) */
+  readonly prevPos = new THREE.Vector3();
+  prevHeading = 0;
+  renderAlpha = 1;
   forwardSpeed = 0;
   lateralSpeed = 0;
   trackIndex = 0;
@@ -264,6 +268,7 @@ export class Car {
     this.pos.copy(pos);
     this.vel.set(0, 0, 0);
     this.heading = heading;
+    this.savePrev();
     this.forwardSpeed = this.lateralSpeed = 0;
     this.trackIndex = trackIndex;
     this.drifting = false;
@@ -661,9 +666,23 @@ export class Car {
     }
   }
 
+  /** Lưu vị trí trước mỗi bước vật lý, để lúc vẽ nội suy giữa 2 bước (màn hình 60/90/144Hz không khớp nhịp vật lý 120Hz) */
+  savePrev() {
+    this.prevPos.copy(this.pos);
+    this.prevHeading = this.heading;
+  }
+
   updateVisual(dt: number, time: number) {
-    this.mesh.position.copy(this.pos);
-    this.mesh.rotation.y = this.heading;
+    // renderAlpha: vẽ ở đâu giữa bước vật lý trước (0) và hiện tại (1); dịch chuyển xa (hồi sinh) thì vẽ thẳng vị trí mới
+    const a = this.renderAlpha;
+    if (a < 1 && this.prevPos.distanceToSquared(this.pos) < 25) {
+      this.mesh.position.lerpVectors(this.prevPos, this.pos, a);
+      const dh = Math.atan2(Math.sin(this.heading - this.prevHeading), Math.cos(this.heading - this.prevHeading));
+      this.mesh.rotation.y = this.prevHeading + dh * a;
+    } else {
+      this.mesh.position.copy(this.pos);
+      this.mesh.rotation.y = this.heading;
+    }
 
     const targetYaw = this.drifting ? this.driftDir * 0.45 : 0;
     this.visualYaw += (targetYaw - this.visualYaw) * Math.min(1, dt * 8);

@@ -27,7 +27,25 @@ import {
 
 const STEP = 1 / 120; // bước vật lý cố định
 const SEND_INTERVAL = 0.05; // gửi vị trí 20 lần/giây
-const INTERP_DELAY = 100; // ms — hiển thị xe người khác trễ một chút để nội suy mượt
+const INTERP_DELAY = 100; // ms — độ trễ hiển thị tối thiểu của xe người khác (tự tăng khi mạng chập chờn)
+const INTERP_MAX = 300;
+/** lệch vị trí lớn hơn mức này (m) thì dịch thẳng tới (hồi sinh, dịch chuyển), không làm mượt */
+const SNAP_DIST = 6;
+
+/** Đồng bộ đồng hồ + làm mượt cho một xe người khác */
+interface RemoteSync {
+  /** giờ máy mình - giờ máy họ (ms), lấy theo gói đến nhanh nhất */
+  offset: number;
+  /** gói đến muộn hơn bình thường bao nhiêu (ms), bám theo đỉnh */
+  jitter: number;
+  /** độ trễ hiển thị hiện tại (ms) */
+  delay: number;
+  /** vị trí / thời điểm vẽ ở khung trước */
+  px: number;
+  pz: number;
+  pt: number;
+}
+const newSync = (): RemoteSync => ({ offset: NaN, jitter: 0, delay: INTERP_DELAY, px: NaN, pz: 0, pt: 0 });
 const RECORD_KEY = 'duaxe.record';
 const CHAR_KEY = 'duaxe.character';
 const NAME_KEY = 'duaxe.name';
@@ -177,6 +195,7 @@ interface Racer {
   label: HTMLDivElement | null;
   /** ảnh chụp trạng thái nhận từ mạng (chỉ xe remote) */
   snaps: { t: number; s: number[] }[];
+  sync: RemoteSync;
   lapsDone: number;
   passedHalf: boolean;
   prevIndex: number;
@@ -231,6 +250,7 @@ function makeRacer(kind: Kind, charId: string | null, opts: { skill?: number; id
     voice: new EngineVoice(audio, kind !== 'player'),
     label,
     snaps: [],
+    sync: newSync(),
     lapsDone: -1,
     passedHalf: true,
     prevIndex: 0,
@@ -662,10 +682,24 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'state': {
       const r = remotes.get(m.id);
-      if (r) {
-        r.snaps.push({ t: performance.now(), s: m.s });
-        if (r.snaps.length > 30) r.snaps.shift();
+      if (!r) break;
+      const arrival = performance.now();
+      const sent = m.s[26];
+      let t = arrival;
+      if (typeof sent === 'number') {
+        // Đặt gói lên dòng thời gian theo giờ GỬI của họ (không theo lúc đến) → mạng chập chờn không làm xe giật
+        const sy = r.sync;
+        const off = arrival - sent;
+        if (isNaN(sy.offset) || off < sy.offset) sy.offset = off;
+        else sy.offset += (off - sy.offset) * 0.002; // trôi lên rất chậm nếu đường truyền chậm đi hẳn
+        const late = off - sy.offset;
+        sy.jitter += (late - sy.jitter) * (late > sy.jitter ? 0.3 : 0.01);
+        t = sent + sy.offset;
       }
+      const last = r.snaps[r.snaps.length - 1];
+      if (last && t <= last.t) break; // gói đến sai thứ tự / trùng
+      r.snaps.push({ t, s: m.s });
+      if (r.snaps.length > 40) r.snaps.shift();
       break;
     }
     case 'finish': {
@@ -744,11 +778,18 @@ net.onClose = () => {
   openMenu();
 };
 
-/** Nội suy vị trí xe người khác giữa 2 ảnh chụp, hiển thị trễ INTERP_DELAY ms */
+/** Nội suy vị trí xe người khác giữa 2 ảnh chụp, hiển thị trễ `sync.delay` ms */
 function updateRemote(r: Racer, now: number) {
   const snaps = r.snaps;
   if (!snaps.length) return;
-  const rt = now - INTERP_DELAY;
+  const sy = r.sync;
+  const dt = sy.pt ? Math.min(0.1, (now - sy.pt) / 1000) : 0;
+  sy.pt = now;
+  // độ trễ đủ để luôn có gói kế tiếp trong bộ đệm; đổi từ từ để xe không khựng
+  const hasClock = !isNaN(sy.offset);
+  const want = hasClock ? SEND_INTERVAL * 1000 + 40 + sy.jitter * 1.5 : INTERP_DELAY * 1.5;
+  sy.delay += (Math.max(INTERP_DELAY, Math.min(INTERP_MAX, want)) - sy.delay) * Math.min(1, dt * 2);
+  const rt = now - sy.delay;
   let a = snaps[0];
   let b = snaps[snaps.length - 1];
   for (let i = snaps.length - 1; i > 0; i--) {
@@ -759,27 +800,59 @@ function updateRemote(r: Racer, now: number) {
     }
   }
   const S = b.s;
-  let x: number, z: number, h: number, y: number;
+  let x: number, z: number, h: number, y: number, vx: number, vz: number;
   if (rt >= b.t) {
     // chưa có dữ liệu mới → đoán tiếp theo vận tốc (tối đa 0.25s)
-    const dt = Math.min(0.25, (rt - b.t) / 1000);
-    x = S[0] + S[3] * dt;
-    z = S[1] + S[4] * dt;
+    const ex = Math.min(0.25, (rt - b.t) / 1000);
+    x = S[0] + S[3] * ex;
+    z = S[1] + S[4] * ex;
     h = S[2];
     y = S[21] ?? 0;
+    vx = S[3];
+    vz = S[4];
   } else if (rt <= a.t || a === b) {
     x = a.s[0];
     z = a.s[1];
     h = a.s[2];
     y = a.s[21] ?? 0;
+    vx = a.s[3];
+    vz = a.s[4];
   } else {
     const k = (rt - a.t) / (b.t - a.t);
-    x = a.s[0] + (S[0] - a.s[0]) * k;
-    z = a.s[1] + (S[1] - a.s[1]) * k;
+    const T = (b.t - a.t) / 1000;
+    const jump = (S[0] - a.s[0]) ** 2 + (S[1] - a.s[1]) ** 2;
+    if (T < 0.25 && jump < SNAP_DIST * SNAP_DIST) {
+      // Đường cong Hermite: đi qua cả 2 vị trí VÀ khớp vận tốc ở 2 đầu → vào cua tròn trịa, không gãy khúc
+      const k2 = k * k;
+      const k3 = k2 * k;
+      const h00 = 2 * k3 - 3 * k2 + 1, h10 = k3 - 2 * k2 + k, h01 = 3 * k2 - 2 * k3, h11 = k3 - k2;
+      const d0 = (6 * k2 - 6 * k) / T, d10 = 3 * k2 - 4 * k + 1, d11 = 3 * k2 - 2 * k;
+      x = h00 * a.s[0] + h10 * T * a.s[3] + h01 * S[0] + h11 * T * S[3];
+      z = h00 * a.s[1] + h10 * T * a.s[4] + h01 * S[1] + h11 * T * S[4];
+      vx = d0 * (a.s[0] - S[0]) + d10 * a.s[3] + d11 * S[3];
+      vz = d0 * (a.s[1] - S[1]) + d10 * a.s[4] + d11 * S[4];
+    } else {
+      x = a.s[0] + (S[0] - a.s[0]) * k;
+      z = a.s[1] + (S[1] - a.s[1]) * k;
+      vx = a.s[3] + (S[3] - a.s[3]) * k;
+      vz = a.s[4] + (S[4] - a.s[4]) * k;
+    }
     const dh = Math.atan2(Math.sin(S[2] - a.s[2]), Math.cos(S[2] - a.s[2]));
     h = a.s[2] + dh * k;
     y = (a.s[21] ?? 0) + ((S[21] ?? 0) - (a.s[21] ?? 0)) * k;
   }
+  // Làm mượt chỗ "nhảy": đoán vị trí từ khung trước + vận tốc, phần lệch so với đích thì tan dần thay vì giật tới ngay
+  if (!isNaN(sy.px) && dt > 0) {
+    const errX = sy.px + vx * dt - x;
+    const errZ = sy.pz + vz * dt - z;
+    if (errX * errX + errZ * errZ < SNAP_DIST * SNAP_DIST) {
+      const keep = Math.exp(-dt * 8);
+      x += errX * keep;
+      z += errZ * keep;
+    }
+  }
+  sy.px = x;
+  sy.pz = z;
   r.car.pos.y = y;
   r.car.applyNetState(S, x, z, h);
   r.lapsDone = S[12];
@@ -1157,6 +1230,7 @@ function startRace(slots: Map<Racer, number>) {
     r.finishTime = Infinity;
     r.wrongWayTime = 0;
     r.snaps = [];
+    r.sync = newSync();
     r.item = r.pendingItem = null;
     r.rollTime = 0;
     r.emoteUntil = 0;
@@ -1990,20 +2064,22 @@ function updateCamera(dt: number) {
   const zoom = 1 + (car.size - 1) * 0.55; // khổng lồ thì lùi camera ra xa
   const dist = rig.dist * zoom;
   const height = rig.height * zoom;
-  let diff = car.heading - camHeading;
+  // bám theo vị trí ĐÃ VẼ của xe (đã nội suy), không phải vị trí vật lý → camera không rung so với xe
+  const vp = car.mesh.position;
+  let diff = car.mesh.rotation.y - camHeading;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   camHeading += diff * Math.min(1, dt * 4);
 
   const fx = Math.sin(camHeading);
   const fz = Math.cos(camHeading);
   // lên cầu / bay thì camera đi theo độ cao (nhưng trễ hơn một chút cho có cảm giác bay)
-  const desired = new THREE.Vector3(car.pos.x - fx * dist, height + Math.max(0, car.pos.y), car.pos.z - fz * dist);
+  const desired = new THREE.Vector3(vp.x - fx * dist, height + Math.max(0, vp.y), vp.z - fz * dist);
   camera.position.lerp(desired, Math.min(1, dt * 8));
   if (car.bump > 0) {
     camera.position.x += (Math.random() - 0.5) * car.bump * 0.8;
     camera.position.y += (Math.random() - 0.5) * car.bump * 0.8;
   }
-  camTarget.lerp(new THREE.Vector3(car.pos.x + fx * 5, 1 + Math.max(0, car.pos.y), car.pos.z + fz * 5), Math.min(1, dt * 10));
+  camTarget.lerp(new THREE.Vector3(vp.x + fx * 5, 1 + Math.max(0, vp.y), vp.z + fz * 5), Math.min(1, dt * 10));
   camera.lookAt(camTarget);
 
   const targetFov = 62 + (car.boostTime > 0 ? 12 : 0) + Math.max(0, car.forwardSpeed) * 0.15;
@@ -2082,7 +2158,7 @@ function updateLabels() {
     const el = r.label;
     if (!el) continue;
     const d2 = r.car.pos.distanceToSquared(car.pos);
-    tmp.set(r.car.pos.x, 2.9, r.car.pos.z).project(camera);
+    tmp.set(r.car.mesh.position.x, 2.9, r.car.mesh.position.z).project(camera);
     if (!r.car.mesh.visible || tmp.z > 1 || d2 > 110 * 110) {
       el.style.display = 'none';
       continue;
@@ -2217,6 +2293,7 @@ function frame() {
   }
   acc += dt;
   while (acc >= STEP) {
+    for (const r of local) r.car.savePrev();
     for (const r of local) {
       if (r.out) continue;
       if (r.fallTime >= 0) {
@@ -2252,6 +2329,10 @@ function frame() {
     }
     acc -= STEP;
   }
+  // xe mô phỏng trên máy này: vẽ nội suy giữa 2 bước vật lý; xe người khác đã được nội suy theo mạng
+  const alpha = acc / STEP;
+  for (const r of racers) r.car.renderAlpha = r.kind === 'remote' ? 1 : alpha;
+  if (garage) player.car.renderAlpha = alpha;
   if (!garage && isArena()) {
     updateBombSolo(now);
     checkBombPass(now);
@@ -2266,8 +2347,9 @@ function frame() {
   if (mode === 'online' && !garage && net.connected) {
     sendTimer += dt;
     if (sendTimer >= SEND_INTERVAL) {
-      sendTimer = 0;
-      net.send({ t: 'state', s: [...car.netState(player.ctl.throttle, player.lapsDone), player.lives, Math.round(car.pos.y * 10) / 10, Math.round(car.stunTime * 100) / 100, Math.round(car.flipTime * 100) / 100, Math.round(car.giantTime * 100) / 100, Math.round(car.ghostTime * 100) / 100] });
+      // trừ đi thay vì đặt về 0 để giữ đúng 20 gói/giây (khung hình 60fps không chia hết 50ms)
+      sendTimer = Math.min(sendTimer - SEND_INTERVAL, SEND_INTERVAL);
+      net.send({ t: 'state', s: [...car.netState(player.ctl.throttle, player.lapsDone), player.lives, Math.round(car.pos.y * 10) / 10, Math.round(car.stunTime * 100) / 100, Math.round(car.flipTime * 100) / 100, Math.round(car.giantTime * 100) / 100, Math.round(car.ghostTime * 100) / 100, Math.round(performance.now())] });
     }
   }
 
