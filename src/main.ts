@@ -207,7 +207,6 @@ const elLabels = document.getElementById('labels')!;
 
 function makeRacer(kind: Kind, charId: string | null, opts: { skill?: number; id?: string; name?: string } = {}): Racer {
   const car = new Car(getCharacter(charId));
-  car.setHeadlights(weather.headlights);
   car.noCut = kind === 'bot' || (kind === 'player' && autoPilot);
   scene.add(car.mesh);
   const bot = kind === 'bot' || (kind === 'player' && autoPilot) ? new BotDriver(opts.skill ?? 1) : null;
@@ -841,8 +840,6 @@ let envChoice: string = isEnvId(store.get(ENV_KEY)) || store.get(ENV_KEY) === 'a
 
 function applyEnv(id: EnvId) {
   weather.apply(id, maps);
-  for (const r of [...bots, ...remotes.values(), player]) r.car.setHeadlights(weather.headlights);
-  ghostCar.setHeadlights(weather.headlights);
   applySky(isArena() && state !== 'menu' && state !== 'lobby' ? ARENA_SKY : track.def.sky);
 }
 
@@ -1046,7 +1043,6 @@ function startGhost() {
   ghostCar.mesh.visible = false;
   if (ghostData) {
     ghostCar.setCharacter(getCharacter(ghostData.char));
-    ghostCar.setHeadlights(weather.headlights);
     toast(`👻 Bạn đang đua với bóng ma kỷ lục (${fmt(ghostData.time)})`, 3500);
   }
 }

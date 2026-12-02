@@ -38,7 +38,7 @@ export const ENVS: Record<EnvId, EnvDef> = {
     sunOffset: [70, 26, 36], fogNear: 110, fogFar: 300, rain: false, night: false, grip: 1,
   },
   night: {
-    id: 'night', name: 'Ban đêm', emoji: '🌙', desc: 'Tối, bật đèn pha, đèn đường sáng',
+    id: 'night', name: 'Ban đêm', emoji: '🌙', desc: 'Trời tối, đèn đường và cửa sổ nhà phát sáng',
     skyTo: '#070b24', skyMix: 0.985, hemi: 0.75, hemiColor: '#8ea6ff', sun: 0.9, sunColor: '#9fb6ff',
     sunOffset: [-25, 60, 30], fogNear: 70, fogFar: 260, rain: false, night: true, grip: 1,
   },
@@ -142,10 +142,6 @@ export class Weather {
     return ENVS[this.env];
   }
 
-  /** Đèn pha xe có bật không (đêm, mưa, sương mù) */
-  get headlights() {
-    return this.env === 'night' || this.env === 'fog' || this.env === 'rain';
-  }
 
   /** Màu trời của map sau khi pha theo thời tiết */
   skyFor(base: string): THREE.Color {

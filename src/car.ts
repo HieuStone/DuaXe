@@ -93,8 +93,6 @@ export class Car {
   /** sự kiện: vừa dùng kỹ năng gì (main.ts đọc rồi xoá) */
   skillEvent: SkillId | '' = '';
   private ghostShown = false;
-  private headlight: THREE.Group | null = null;
-  private headlightOn = false;
   /** đang đi lối tắt số mấy (-1 = đường chính) và mẫu hiện tại trên lối tắt đó */
   cut = -1;
   cutIndex = 0;
@@ -247,24 +245,6 @@ export class Car {
       // tay đòn treo nối bánh vào thân
       box(Math.abs(x) - 0.35, 0.05, 0.08, dark, x / 2 + Math.sign(x) * 0.1, r, z);
     }
-
-    // đèn pha (chỉ hiện khi trời tối / mưa / sương mù)
-    this.headlight = new THREE.Group();
-    const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(3.6, 15, 16, 1, true).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        color: '#fff2b8', transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
-      }),
-    );
-    beam.position.set(0, 0.55, 2.5 + 7.5);
-    this.headlight.add(beam);
-    for (const sx of [-0.62, 0.62]) {
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: '#fffbe0' }));
-      lamp.position.set(sx, 0.52, 2.45);
-      this.headlight.add(lamp);
-    }
-    this.headlight.visible = this.headlightOn;
-    this.body.add(this.headlight);
 
     // tay đua chibi
     this.driver = buildDriver(ch);
@@ -767,11 +747,6 @@ export class Car {
     this.bump = Math.max(0, this.bump - dt * 3);
   }
 
-  setHeadlights(on: boolean) {
-    this.headlightOn = on;
-    if (this.headlight) this.headlight.visible = on;
-  }
-
   private setGhostVisual(on: boolean) {
     this.ghostShown = on;
     this.body.traverse((o) => {
@@ -849,7 +824,9 @@ export interface BumpImpulse {
  * (máy của b tự áp lực đó lên xe mình khi nhận tin nhắn).
  */
 export function collideCars(a: Car, b: Car, remoteB = false, power = 0.85, recoil = 0.12): BumpImpulse | null {
-  if (Math.abs(a.pos.y - b.pos.y) > 3) return null; // một xe trên cầu, một xe dưới cầu
+  // chênh độ cao > 1.1: xe trên cầu / xe đang bay (nhảy vọt, qua bệ phóng) bay qua đầu xe kia, không va (dùng độ cao thay vì cờ airborne để đúng cả với xe người chơi khác)
+  const dy = Math.abs(a.pos.y - b.pos.y);
+  if (dy > 1.1) return null;
   if (a.bubbleTime > 0 || b.bubbleTime > 0) return null; // xe trong bong bóng nổi lên cao: xe khác chạy xuyên qua bên dưới
   if (a.ghostTime > 0 || b.ghostTime > 0) return null; // bóng ma đi xuyên qua mọi xe
   const dx = b.pos.x - a.pos.x;
