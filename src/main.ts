@@ -156,8 +156,15 @@ let gameMode: GameMode = isMode(params.get('mode')) ? (params.get('mode') as Gam
 const isArena = () => gameMode !== 'race';
 const world = (): World => (isArena() ? arena : track);
 /** Húc nhau không có hộp quà */
-const noBoxes = new ItemBoxes([]);
-const activeBoxes = () => (gameMode === 'sumo' ? noBoxes : isArena() ? arenaBoxes : boxes);
+const activeBoxes = () => (isArena() ? arenaBoxes : boxes);
+const BANANA_SLIDE_TIME = 3.2;
+/** Húc nhau: hộp quà thỉnh thoảng mới hiện, ngẫu nhiên theo từng đợt 7 giây — cùng giờ trận thì mọi máy thấy như nhau */
+const sumoBoxActive = (i: number) => {
+  if (raceTime < 6) return false;
+  const slot = Math.floor(raceTime / 7);
+  const h = Math.sin((i + 1) * 127.1 + slot * 311.7) * 43758.5453;
+  return h - Math.floor(h) < 0.14;
+};
 let bananaSeq = 0;
 
 const input = new Input(isTouch);
@@ -1254,7 +1261,8 @@ function startRace(slots: Map<Racer, number>) {
   startGhost();
   const N = track.count;
   arena.setKind(gameMode === 'bomb' ? 'bomb' : 'sumo');
-  arenaBoxes.group.visible = gameMode !== 'sumo';
+  arenaBoxes.group.visible = true;
+  arenaBoxes.schedule = gameMode === 'sumo' ? sumoBoxActive : null;
   for (const [r, slot] of slots) {
     if (isArena()) {
       const sp = arena.spawn(slot, slots.size);
@@ -1985,6 +1993,8 @@ function itemCollisions(r: Racer) {
     if (mode === 'online') net.send({ t: 'clear', id: b.id });
     const owner = b.owner === idOf(player) ? player : racers.find((o) => idOf(o) === b.owner) ?? null;
     hitRacer(r, 'spin', owner);
+    // dẫm chuối (mọi chế độ) thì trượt dài
+    if (r.car.spinTime > 0) r.car.slideTime = BANANA_SLIDE_TIME;
   }
 }
 

@@ -125,6 +125,8 @@ export class Car {
 
   // --- Hiệu ứng vật phẩm (số giây còn lại)
   spinTime = 0;
+  /** trượt dài sau khi dẫm vỏ chuối (đấu trường húc nhau): gần như mất bám đường */
+  slideTime = 0;
   bubbleTime = 0;
   reverseTime = 0;
   chickenTime = 0;
@@ -278,7 +280,7 @@ export class Car {
     this.vy = this.vyGround = this.vySmooth = 0;
     this.lastY = pos.y;
     this.spinTime = this.bubbleTime = this.reverseTime = this.chickenTime = this.slowTime = this.shieldTime = 0;
-    this.stunTime = this.yawRate = 0;
+    this.stunTime = this.yawRate = this.slideTime = 0;
     this.flipTime = this.flipVis = 0;
     this.giantTime = this.ghostTime = this.ramTime = 0;
     this.cut = -1;
@@ -485,6 +487,7 @@ export class Car {
   update(dt: number, ctl: Controls, world: World) {
     const dec = (v: number) => Math.max(0, v - dt);
     this.spinTime = dec(this.spinTime);
+    this.slideTime = dec(this.slideTime);
     this.bubbleTime = dec(this.bubbleTime);
     this.reverseTime = dec(this.reverseTime);
     this.chickenTime = dec(this.chickenTime);
@@ -503,6 +506,10 @@ export class Car {
     const stunned = this.stunTime > 0;
     let steer = disabled ? 0 : ctl.steer * (this.reverseTime > 0 ? -1 : 1);
     let throttle = disabled ? 0 : ctl.throttle;
+    if (this.slideTime > 0) {
+      steer *= 0.35;
+      throttle *= 0.3;
+    }
     if (stunned) {
       // tay lái chao đảo, hụt ga
       steer = steer * 0.25 + Math.sin(this.stunTime * 28) * 0.7;
@@ -584,9 +591,9 @@ export class Car {
       : (this.offroad ? OFFROAD_GRIP : GRIP) * (1 - HIGH_SPEED_GRIP_LOSS * Math.min(1, highSpeed));
     grip *= physics.gripScale;
     // bị đâm (đang mất lái) → bánh trượt, xe văng đi xa thay vì dừng ngay
-    const stunSlide = this.stunTime > 0 ? 0.15 : 1;
+    const stunSlide = this.stunTime > 0 ? 0.15 : this.slideTime > 0 ? 0.06 : 1;
     vl *= Math.exp(-grip * (this.onIce ? (this.drifting ? 0.6 : 0.28) : 1) * stunSlide * dt);
-    if (this.spinTime > 0) vf *= Math.exp(-2.2 * dt);
+    if (this.spinTime > 0 && this.slideTime <= 0) vf *= Math.exp(-2.2 * dt);
     // đang văng đi do bị đâm: hãm dần để không trượt quá xa
     if (this.stunTime > 0) vf *= Math.exp(-2.4 * dt);
     if (this.flipTime > 0) {

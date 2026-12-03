@@ -48,7 +48,7 @@ export function rollItem(rank: number, rand = Math.random): ItemKind {
 
 /** Đấu trường: chỉ dùng đồ hợp với húc nhau / chuyền bom */
 const ARENA_WEIGHTS: Record<'sumo' | 'bomb', Partial<Record<ItemKind, number>>> = {
-  sumo: { rocket: 40, banana: 20, shield: 15, chicken: 10, bubble: 8, reverse: 7 },
+  sumo: { reverse: 55, banana: 45 },
   bomb: { rocket: 45, banana: 25, shield: 30 },
 };
 
@@ -95,6 +95,8 @@ function questionTexture() {
 export class ItemBoxes {
   readonly group = new THREE.Group();
   private boxes: { mesh: THREE.Mesh; pos: THREE.Vector3; cooldown: number }[] = [];
+  /** nếu có: hộp i chỉ hiện/ăn được khi hàm trả về true (hộp xuất hiện ngẫu nhiên theo giờ trận) */
+  schedule: ((i: number) => boolean) | null = null;
 
   constructor(positions: THREE.Vector3[]) {
     const mat = new THREE.MeshLambertMaterial({ map: questionTexture(), emissive: '#333333', transparent: true, opacity: 0.92 });
@@ -130,7 +132,7 @@ export class ItemBoxes {
   tryPickup(p: THREE.Vector3): number {
     for (let i = 0; i < this.boxes.length; i++) {
       const b = this.boxes[i];
-      if (b.cooldown > 0) continue;
+      if (b.cooldown > 0 || (this.schedule && !this.schedule(i))) continue;
       const dx = p.x - b.pos.x;
       const dz = p.z - b.pos.z;
       if (dx * dx + dz * dz < PICK_RADIUS * PICK_RADIUS) {
@@ -151,15 +153,16 @@ export class ItemBoxes {
   }
 
   update(dt: number, time: number) {
-    for (const b of this.boxes) {
+    this.boxes.forEach((b, i) => {
       b.cooldown = Math.max(0, b.cooldown - dt);
       // hiện dần lên khi hồi lại
-      const s = b.cooldown <= 0 ? 1 : b.cooldown < 0.4 ? 1 - b.cooldown / 0.4 : 0;
+      let s = b.cooldown <= 0 ? 1 : b.cooldown < 0.4 ? 1 - b.cooldown / 0.4 : 0;
+      if (this.schedule && !this.schedule(i)) s = 0;
       b.mesh.visible = s > 0.01;
       b.mesh.scale.setScalar(s);
       b.mesh.rotation.set(time * 0.9, time * 1.3, 0);
       b.mesh.position.y = b.pos.y + Math.sin(time * 2 + b.pos.x) * 0.2;
-    }
+    });
   }
 }
 
