@@ -48,7 +48,6 @@ npm start          # một server duy nhất phục vụ cả game lẫn multipl
 | Ga | ↑ / W | Nút ▲ GA bên phải. **Giữ 1 giây = khoá ga** 🔒 (thả tay xe vẫn chạy), chạm lại nút GA hoặc bấm ▼ LÙI để bỏ khoá |
 | Phanh / lùi | ↓ / S | Nút ▼ LÙI bên phải (đang chạy = phanh, đứng yên = lùi) |
 | Drift | Space / Shift | Nút DRIFT |
-| Dùng vật phẩm | E / Enter | Ô vật phẩm tròn (trên nút LÙI) |
 | Bấm còi | H | Nút 📯 |
 | Emoji | 1 – 6 | Nút 😀 |
 | Tắt/bật tiếng | M | Nút 🔊 |
@@ -73,24 +72,23 @@ Chọn ở menu (chơi đơn) hoặc trong phòng chờ (chủ phòng 👑 chọ
 | | Chế độ | Luật |
 |---|---|---|
 | 🏁 | Đua xe | 3 vòng, ai về đích trước thắng |
-| 🤼 | Húc nhau | Đấu trường tròn trên mặt nước. Húc đối thủ rơi xuống, mỗi người 3 mạng. Sau 35 giây sàn thu nhỏ dần. Không có hộp quà, chỉ dùng kỹ năng. Người trụ lại cuối cùng thắng. Ai chạm vào xe đối thủ lần cuối (trong vòng 4 giây trước khi xe đó rơi) được tính 1 lần hạ gục 💥, hiện trên màn hình và bảng kết quả |
+| 🤼 | Húc nhau | Đấu trường tròn trên mặt nước. Húc đối thủ rơi xuống, mỗi người 3 mạng. Sau 35 giây sàn thu nhỏ dần. Người trụ lại cuối cùng thắng. Ai chạm vào xe đối thủ lần cuối (trong vòng 4 giây trước khi xe đó rơi) được tính 1 lần hạ gục 💥, hiện trên màn hình và bảng kết quả |
 | 💣 | Bom chuyền tay | Người cầm bom (chạy nhanh hơn 18%) đâm vào ai thì bom chuyển sang người đó. Bom nổ trong tay ai thì người đó bị loại. Khiên 🛡️ chặn được bom |
 
 Test nhanh: `?bot&mode=sumo` hoặc `?bot&mode=bomb`.
 
 ## Vật phẩm
 
-Chạy qua **hộp quà ?** (ở các khúc cua) để nhận ngẫu nhiên 1 vật phẩm. Trên **2 đoạn thẳng dài** có **trạm vật phẩm**: đường chia 4 làn, mỗi làn bày sẵn 1 món, lái vào làn có món mình muốn để lấy. Bộ vật phẩm đổi theo từng vòng. **Cơ chế bắt kịp:** người dẫn đầu chủ yếu nhận đồ phòng thủ, người đứng cuối nhận đồ mạnh.
+Không còn vật phẩm cầm tay hay phím E. Ở **mọi chế độ**, thỉnh thoảng có vật phẩm hại xuất hiện ngẫu nhiên trên bản đồ (mỗi vật phẩm tồn tại tới 14 giây rồi mới đổi, nhấp nháy trước khi biến mất; mọi máy thấy giống nhau). **Đâm vào là dính hiệu ứng ngay**, ai đụng cũng dính, kể cả bot:
 
 | | Vật phẩm | Tác dụng |
 |---|---|---|
+| 🍌 | Vỏ chuối | Xoay vòng rồi trượt dài ~3 giây (gần như mất bám đường) |
+| 🔄 | Đảo lái | Đảo trái ↔ phải 4 giây |
+| 🛡️ | Khiên | Chặn 1 lần bị tấn công |
 | 🚀 | Tên lửa | Tăng tốc 1.6 giây |
-| 🍌 | Vỏ chuối | Thả phía sau, ai cán phải sẽ xoay vòng |
-| 🧲 | Nam châm | Hút xe ngay phía trước chậm lại, mình được đẩy tới |
-| 🎈 | Bong bóng | Nhốt xe dẫn đầu, nhấc lên không trung 2 giây |
-| 🔄 | Đảo lái | Mọi xe phía trước bị đảo trái ↔ phải 4 giây |
-| 🐔 | Biến gà | Biến xe phía trước thành gà chạy chậm 5 giây |
-| 🛡️ | Khiên | Chặn 1 lần bị tấn công trong 8 giây |
+
+Kỹ năng riêng của xe (phím Q, vd. *Mưa chuối*) vẫn dùng như cũ; vỏ chuối rải trên đường cũng làm trượt dài.
 
 ## Cấu trúc
 
@@ -102,7 +100,7 @@ Chạy qua **hộp quà ?** (ở các khúc cua) để nhận ngẫu nhiên 1 v�
 - `src/characters.ts`: 6 tay đua thú chibi (thêm nhân vật = thêm một dòng cấu hình)
 - `src/audio.ts`: âm thanh tổng hợp bằng Web Audio: động cơ có sang số, rít lốp, va chạm, Doppler; tiếng xe khác là âm thanh 3D, nghe rõ khi ở gần (`HEAR_NEAR`/`HEAR_FAR`)
 - `src/arena.ts`: đấu trường cho chế độ Húc nhau và Bom (sàn thu nhỏ, tường, cột)
-- `src/items.ts`: vật phẩm, tỉ lệ ra đồ theo thứ hạng (`WEIGHTS`), hộp quà, vỏ chuối
+- `src/items.ts`: vật phẩm hại (🍌 / 🔄) xuất hiện ngẫu nhiên trên bản đồ (`hazardAt`), vỏ chuối
 - `src/effects.ts`: hạt tia lửa / khói / bụi
 - `src/net/protocol.ts`: giao thức tin nhắn dùng chung client ↔ server
 - `src/net/client.ts`: kết nối WebSocket phía trình duyệt

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { TRACKS, Track } from './track';
 import { Car, DRIFT_COLORS, SHIELD_TIME, collideCars, type BumpImpulse, type EffectKind } from './car';
-import { ALL_ITEMS, Bananas, GATE_LANES, ITEM_INFO, ItemBoxes, ItemGates, gateOffers, rollArenaItem, rollItem, type ItemKind } from './items';
+import { Bananas, ItemBoxes, hazardAt } from './items';
 import { ARENA_CENTER, Arena, SUMO_RADIUS } from './arena';
 import type { World } from './car';
 import { Input, isTyping, type Controls } from './input';
@@ -131,20 +131,17 @@ const mapBoxes = maps.map((t) => {
   return b;
 });
 let boxes = mapBoxes[0];
+const hazardSchedule = (i: number) => hazardAt(i, raceTime);
+for (const b of mapBoxes) b.schedule = hazardSchedule;
 const bananas = new Bananas();
 scene.add(bananas.group);
-const mapGates = maps.map((t) => {
-  const g = new ItemGates(t);
-  scene.add(g.group);
-  return g;
-});
-let gates = mapGates[0];
 const snow = new Snowfall();
 scene.add(snow.points);
 const arena = new Arena();
 scene.add(arena.group);
 const arenaBoxes = new ItemBoxes(arena.boxPositions());
 scene.add(arenaBoxes.group);
+arenaBoxes.schedule = hazardSchedule;
 
 const MODE_INFO: Record<GameMode, { emoji: string; name: string; desc: string }> = {
   race: { emoji: '🏁', name: 'Đua xe', desc: '3 vòng đua, ai về đích trước thắng' },
@@ -155,16 +152,9 @@ const isMode = (m: unknown): m is GameMode => GAME_MODES.includes(m as GameMode)
 let gameMode: GameMode = isMode(params.get('mode')) ? (params.get('mode') as GameMode) : isMode(store.get(MODE_KEY)) ? (store.get(MODE_KEY) as GameMode) : 'race';
 const isArena = () => gameMode !== 'race';
 const world = (): World => (isArena() ? arena : track);
-/** Húc nhau không có hộp quà */
+/** Vật phẩm hại (🍌 / 🔄) xuất hiện ngẫu nhiên trên bản đồ */
 const activeBoxes = () => (isArena() ? arenaBoxes : boxes);
 const BANANA_SLIDE_TIME = 3.2;
-/** Húc nhau: hộp quà thỉnh thoảng mới hiện, ngẫu nhiên theo từng đợt 7 giây — cùng giờ trận thì mọi máy thấy như nhau */
-const sumoBoxActive = (i: number) => {
-  if (raceTime < 6) return false;
-  const slot = Math.floor(raceTime / 7);
-  const h = Math.sin((i + 1) * 127.1 + slot * 311.7) * 43758.5453;
-  return h - Math.floor(h) < 0.14;
-};
 let bananaSeq = 0;
 
 const input = new Input(isTouch);
@@ -213,18 +203,10 @@ interface Racer {
   bestLap: number;
   finishTime: number;
   wrongWayTime: number;
-  item: ItemKind | null;
-  /** đang quay xổ số vật phẩm (giây còn lại) */
-  rollTime: number;
-  pendingItem: ItemKind | null;
-  /** bot: chờ bao lâu nữa thì dùng vật phẩm */
-  botItemTimer: number;
   /** bot: chờ bao lâu nữa thì cân nhắc dùng kỹ năng */
   botSkillTimer: number;
   emote: string;
   emoteUntil: number;
-  /** "trạm:vòng" đã lấy đồ — mỗi vòng chỉ lấy 1 lần ở mỗi trạm */
-  gatePicked: string;
   /** đấu trường */
   lives: number;
   out: boolean;
@@ -268,14 +250,9 @@ function makeRacer(kind: Kind, charId: string | null, opts: { skill?: number; id
     bestLap: Infinity,
     finishTime: Infinity,
     wrongWayTime: 0,
-    item: null,
-    rollTime: 0,
-    pendingItem: null,
-    botItemTimer: 0,
     botSkillTimer: 3 + Math.random() * 4,
     emote: '',
     emoteUntil: 0,
-    gatePicked: '',
     lives: SUMO_LIVES,
     out: false,
     fallTime: -1,
@@ -341,9 +318,6 @@ const elLobbyStart = $('btnLobbyStart') as HTMLButtonElement;
 const elRestart = $('btnRestart');
 const elChange = $('btnChange');
 const elFinResults = $('finResults');
-const elItemSlot = $('itemSlot');
-const elGateHint = $('gateHint');
-const elItemIcon = $('itemIcon');
 const elBombWarn = $('bombWarn');
 const elSkillSlot = $('skillSlot');
 const elSkillIcon = $('skillIcon');
@@ -1035,7 +1009,7 @@ function selectTrack(id: string) {
   const i = Math.max(0, maps.findIndex((t) => t.def.id === id));
   track = maps[i];
   boxes = mapBoxes[i];
-  gates = mapGates[i];
+  for (const b of mapBoxes) b.group.visible = b === boxes;
   miniPath = miniPaths[i];
   applySky(track.def.sky);
   renderTracks();
@@ -1130,14 +1104,6 @@ function drawMinimap() {
   g.stroke(miniPath.bridge);
   g.strokeStyle = '#ff7a1a';
   g.stroke(miniPath.jump);
-  for (const gt of gates.gates) {
-    const p = track.points[gt.index];
-    const [gx, gy] = miniPath.map(p.x, p.z);
-    g.fillStyle = '#7dff8a';
-    g.beginPath();
-    g.arc(gx, gy, 4, 0, Math.PI * 2);
-    g.fill();
-  }
   const [sx, sy] = miniPath.map(track.points[0].x, track.points[0].z);
   g.fillStyle = '#ffe14d';
   g.fillRect(sx - 3, sy - 3, 6, 6);
@@ -1262,7 +1228,6 @@ function startRace(slots: Map<Racer, number>) {
   const N = track.count;
   arena.setKind(gameMode === 'bomb' ? 'bomb' : 'sumo');
   arenaBoxes.group.visible = true;
-  arenaBoxes.schedule = gameMode === 'sumo' ? sumoBoxActive : null;
   for (const [r, slot] of slots) {
     if (isArena()) {
       const sp = arena.spawn(slot, slots.size);
@@ -1287,10 +1252,7 @@ function startRace(slots: Map<Racer, number>) {
     r.wrongWayTime = 0;
     r.snaps = [];
     r.sync = newSync();
-    r.item = r.pendingItem = null;
-    r.rollTime = 0;
     r.emoteUntil = 0;
-    r.gatePicked = '';
     r.car.mesh.visible = true;
     r.voice.enabled = true;
   }
@@ -1306,7 +1268,6 @@ function startRace(slots: Map<Racer, number>) {
   resetBomb();
   soloEndAt = 0;
   shrinkWarned = false;
-  elGateHint.classList.add('hidden');
   elFinish.querySelector('.card')!.classList.toggle('arena', isArena());
   $('finKosRow').classList.toggle('hidden', gameMode !== 'sumo');
   $('finTitle').textContent = isArena() ? `${MODE_INFO[gameMode].emoji} KẾT THÚC!` : '🏁 VỀ ĐÍCH!';
@@ -1527,7 +1488,6 @@ function creditKo(byId: string, victimId: string) {
 
 function startFall(r: Racer) {
   r.fallTime = 0;
-  r.item = null;
   if (gameMode === 'sumo' && r.lastHitBy && raceTime - r.lastHitAt < KO_WINDOW) {
     if (mode !== 'online') creditKo(r.lastHitBy, idOf(r));
     else if (r === player) net.send({ t: 'ko', by: r.lastHitBy });
@@ -1825,62 +1785,6 @@ function hitRacer(target: Racer, kind: EffectKind, from: Racer | null) {
   if (target.kind === 'bot' && Math.random() < 0.5) setEmote(target, '😡');
 }
 
-function useItem(r: Racer) {
-  const item = r.item;
-  if (!item || r.rollTime > 0 || r.car.disabled) return;
-  r.item = null;
-  stats.used[item] = (stats.used[item] ?? 0) + 1;
-  const c = r.car;
-  const vol = r === player ? 1 : r.voice.loudnessFor(c);
-  const myPlace = placeOf(r);
-  const near = isArena() ? nearestOther(r) : null;
-  switch (item) {
-    case 'rocket':
-      c.boostTime = Math.max(c.boostTime, 1.6);
-      c.boostFired = 3;
-      break;
-    case 'shield':
-      c.shieldTime = SHIELD_TIME;
-      audio.sfx('shield', vol);
-      break;
-    case 'banana': {
-      const x = c.pos.x - Math.sin(c.heading) * 3.4;
-      const z = c.pos.z - Math.cos(c.heading) * 3.4;
-      const id = `${idOf(r)}-${++bananaSeq}`;
-      bananas.add(id, idOf(r), x, z);
-      if (mode === 'online') net.send({ t: 'drop', id, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 });
-      audio.sfx('throw', vol);
-      break;
-    }
-    case 'magnet': {
-      const t = isArena() ? near : racerAtPlace(myPlace - 1);
-      if (t) hitRacer(t, 'slow', r);
-      c.boostTime = Math.max(c.boostTime, 0.8);
-      audio.sfx('magnet', vol);
-      break;
-    }
-    case 'bubble': {
-      const t = isArena() ? near : myPlace === 1 ? racerAtPlace(2) : racerAtPlace(1);
-      if (t) hitRacer(t, 'bubble', r);
-      break;
-    }
-    case 'reverse':
-      if (isArena()) {
-        for (const o of racers) if (o !== r && !o.out && o.car.pos.distanceTo(c.pos) < 35) hitRacer(o, 'reverse', r);
-        break;
-      }
-      for (const o of racers) if (o !== r && o.finishTime === Infinity && placeOf(o) < myPlace) hitRacer(o, 'reverse', r);
-      if (myPlace === 1) for (const o of racers) if (o !== r && placeOf(o) === 2) hitRacer(o, 'reverse', r);
-      break;
-    case 'chicken': {
-      const t = isArena() ? near : racerAtPlace(myPlace - 1) ?? racerAtPlace(myPlace + 1);
-      if (t) hitRacer(t, 'chicken', r);
-      break;
-    }
-  }
-  if (r === player) audio.sfx('throw', 0.5);
-}
-
 /** Dùng kỹ năng đặc biệt của xe (phím Q / nút ✨) */
 function useSkill(r: Racer) {
   const c = r.car;
@@ -1961,30 +1865,31 @@ function botSkill(r: Racer, dt: number) {
   if (go) useSkill(r);
 }
 
-/** Ăn hộp quà, cán vỏ chuối (chỉ cho xe mô phỏng trên máy này) */
+/** Đâm vào vật phẩm hại trên đường (🍌 / 🔄) hoặc cán vỏ chuối: dính hiệu ứng ngay (chỉ cho xe mô phỏng trên máy này) */
+function slipOnBanana(r: Racer, from: Racer | null) {
+  hitRacer(r, 'spin', from);
+  // dẫm chuối thì trượt dài
+  if (r.car.spinTime > 0) r.car.slideTime = BANANA_SLIDE_TIME;
+}
+
 function itemCollisions(r: Racer) {
   const c = r.car;
-  const i = activeBoxes().tryPickup(c.pos);
+  const hazards = activeBoxes();
+  const i = hazards.tryPickup(c.pos);
   if (i >= 0) {
+    const kind = hazards.pickedKind;
     stats.boxes++;
     if (mode === 'online') net.send({ t: 'box', i });
-    if (!r.item && r.rollTime <= 0) {
-      r.rollTime = 1.1;
-      r.pendingItem = isArena() ? rollArenaItem(gameMode === 'bomb' ? 'bomb' : 'sumo') : rollItem(rankOf(r));
-      if (r === player) audio.sfx('pickup');
-    }
-  }
-  // Trạm chọn vật phẩm: lái vào làn nào lấy món đó
-  const lap = Math.max(0, r.lapsDone);
-  const g = isArena() ? null : gates.tryPick(c.pos, lap);
-  if (g && !r.item && r.rollTime <= 0 && r.gatePicked !== `${g[0]}:${lap}`) {
-    r.gatePicked = `${g[0]}:${lap}`;
-    stats.gate = (stats.gate ?? 0) + 1;
-    r.item = g[1];
-    r.botItemTimer = 1 + Math.random() * 3;
-    if (r === player) {
-      audio.sfx('ready');
-      showMessage(`${ITEM_INFO[g[1]].emoji} ${ITEM_INFO[g[1]].name.toUpperCase()}!`, 900);
+    if (kind === 'reverse') hitRacer(r, 'reverse', null);
+    else if (kind === 'banana') slipOnBanana(r, null);
+    else if (kind === 'shield') {
+      r.car.shieldTime = SHIELD_TIME;
+      audio.sfx('shield', r === player ? 1 : r.voice.loudnessFor(r.car));
+      if (r === player) showMessage('🛡️ KHIÊN!', 900);
+    } else if (kind === 'rocket') {
+      r.car.boostTime = Math.max(r.car.boostTime, 1.6);
+      r.car.boostFired = 3;
+      if (r === player) showMessage('🚀 TÊN LỬA!', 900);
     }
   }
   const b = c.ghostTime > 0 ? null : bananas.hitTest(c.pos, idOf(r));
@@ -1992,82 +1897,19 @@ function itemCollisions(r: Racer) {
     bananas.remove(b.id);
     if (mode === 'online') net.send({ t: 'clear', id: b.id });
     const owner = b.owner === idOf(player) ? player : racers.find((o) => idOf(o) === b.owner) ?? null;
-    hitRacer(r, 'spin', owner);
-    // dẫm chuối (mọi chế độ) thì trượt dài
-    if (r.car.spinTime > 0) r.car.slideTime = BANANA_SLIDE_TIME;
+    slipOnBanana(r, owner);
   }
 }
 
-/** Món bot muốn lấy ở trạm, theo thứ hạng */
-const BOT_PREFS: ItemKind[][] = [
-  ['shield', 'banana', 'rocket', 'magnet', 'reverse', 'chicken', 'bubble'],
-  ['rocket', 'magnet', 'chicken', 'banana', 'reverse', 'shield', 'bubble'],
-  ['bubble', 'chicken', 'rocket', 'reverse', 'magnet', 'banana', 'shield'],
-];
-
-/** Số mẫu đường từ xe tới trạm phía trước (-1 nếu không có trạm trong tầm) */
-function samplesToGate(r: Racer, gateIndex: number) {
-  const d = (gateIndex - r.car.trackIndex + track.count) % track.count;
-  return d;
-}
-
-function botChooseLane(r: Racer) {
-  if (!r.bot || r.item || r.rollTime > 0) return;
-  const lap = Math.max(0, r.lapsDone);
-  gates.gates.forEach((g, gi) => {
-    const d = samplesToGate(r, g.index);
-    if (d < 12 || d > 110 || r.gatePicked === `${gi}:${lap}`) return;
-    const offers = gateOffers(gi, lap);
-    const prefs = BOT_PREFS[Math.min(2, Math.floor(rankOf(r) * 3))];
-    let k = offers.indexOf(prefs.find((p) => offers.includes(p))!);
-    if (Math.random() < 0.002) k = Math.floor(Math.random() * offers.length); // đôi khi đổi ý
-    r.bot!.holdLane(GATE_LANES[k], 1.5);
-  });
-}
-
-function updateGateHint() {
-  let near = false;
-  const lap = Math.max(0, player.lapsDone);
-  gates.gates.forEach((g, gi) => {
-    const d = samplesToGate(player, g.index);
-    if (d > 8 && d < 110 && player.gatePicked !== `${gi}:${lap}`) near = true;
-  });
-  const show = near && state === 'racing' && player.finishTime === Infinity;
-  elGateHint.classList.toggle('hidden', !show);
-  if (show) {
-    elGateHint.textContent = player.item || player.rollTime > 0
-      ? '⚠ Dùng vật phẩm đang giữ trước để lấy món mới!'
-      : '⬆ TRẠM VẬT PHẨM: lái vào làn có món bạn muốn';
-  }
-}
-
-function updateItems(dt: number) {
-  if (!isArena()) {
-    gates.showLap(Math.max(0, player.lapsDone));
-    gates.update(elapsed);
-    updateGateHint();
-    for (const r of bots) if (state === 'racing') botChooseLane(r);
-  }
+function updateItems(_dt: number) {
   for (const r of racers) {
     if (r.kind === 'remote') continue;
-    if (r.rollTime > 0) {
-      r.rollTime -= dt;
-      if (r.rollTime <= 0) {
-        r.item = r.pendingItem;
-        r.pendingItem = null;
-        r.botItemTimer = 1 + Math.random() * 3.5;
-        if (r === player) audio.sfx('ready');
-      }
-    } else if ((r.kind === 'bot' || (r === player && autoPilot)) && r.item && state === 'racing' && !r.out && r.fallTime < 0) {
-      r.botItemTimer -= dt;
-      if (r.botItemTimer <= 0) useItem(r);
-    }
     if ((r.kind === 'bot' || (r === player && autoPilot)) && state === 'racing' && !r.out && r.fallTime < 0 && r.finishTime === Infinity) {
-      botSkill(r, dt);
+      botSkill(r, _dt);
     }
   }
-  bananas.update(dt);
-  activeBoxes().update(dt, elapsed);
+  bananas.update(_dt);
+  activeBoxes().update(raceTime, elapsed);
 }
 
 // ------------------------------------------------------------------ còi & emoji
@@ -2279,15 +2121,6 @@ function updateHud() {
     elDriftFill.style.background = DRIFT_COLORS[Math.min(3, lv + 1)];
   }
   elWrong.classList.toggle('hidden', !(state === 'racing' && player.wrongWayTime > 1));
-  const rolling = player.rollTime > 0;
-  elItemIcon.textContent = rolling
-    ? ITEM_INFO[ALL_ITEMS[Math.floor(elapsed * 14) % ALL_ITEMS.length]].emoji
-    : player.item
-      ? ITEM_INFO[player.item].emoji
-      : '';
-  elItemSlot.classList.toggle('rolling', rolling);
-  elItemSlot.classList.toggle('ready', !rolling && !!player.item);
-  elItemSlot.classList.toggle('empty', !rolling && !player.item);
   // ô kỹ năng: biểu tượng, đếm ngược hồi chiêu, sáng khi sẵn sàng / đang hiệu lực
   const skill = SKILLS[car.character.skill];
   const active = car.giantTime > 0 || car.ghostTime > 0 || car.ramTime > 0 || (car.character.skill === 'shield' && car.shieldTime > 0);
@@ -2315,7 +2148,6 @@ function frame() {
   input.update(dt);
   const garage = state === 'menu' || state === 'lobby';
   handleSocial();
-  if (input.consume('item') && state === 'racing' && player.finishTime === Infinity && !player.out && player.fallTime < 0) useItem(player);
   if (input.consume('skill') && state === 'racing' && player.finishTime === Infinity && !player.out && player.fallTime < 0) useSkill(player);
 
   if (state === 'countdown') {
