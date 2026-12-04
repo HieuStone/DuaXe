@@ -30,8 +30,15 @@
         <i id="skillCd"></i>
         <small class="key">Q</small>
       </button>
+      <button id="fireSlot" class="hidden" title="Bắn vũ khí (K)">
+        <span id="fireIcon"></span>
+        <small id="fireAmmo"></small>
+        <small class="key">K</small>
+      </button>
+      <div id="scoreboard" class="hidden"></div>
+      <div id="hpBar" class="hidden"><div id="hpFill"></div><span id="hpText"></span></div>
       <div id="social">
-        <button id="btnHorn" class="soc" title="Bấm còi (H)">📯</button>
+        <button id="btnHorn" class="soc" title="Bấm còi (E)">📯</button>
         <button id="btnEmote" class="soc" title="Emoji (phím 1-6)">😀</button>
         <div id="emotePicker" class="hidden"></div>
       </div>
@@ -41,12 +48,13 @@
       </div>
     </div>
 
+    <div id="hitFlash"></div>
     <div id="centerMsg"></div>
     <div id="wrongWay" class="hidden">⚠ NGƯỢC CHIỀU!</div>
     <div id="bombWarn" class="hidden"></div>
 
     <div id="help">
-      ← → lái · ↑ ga · ↓ phanh/lùi · <b>SPACE</b> drift · <b>Q</b> kỹ năng xe · <b>H</b> còi · <b>1-6</b> emoji
+      ← → lái · ↑ ga · ↓ phanh/lùi · <b>SPACE</b> drift · <b>Q</b> kỹ năng xe · <b>K</b> bắn (chiến đấu) · <b>E</b> còi · <b>1-6</b> emoji
       <br /><small>Giữ drift khi vào cua → tia lửa xanh → cam → tím → nhả ra để tăng tốc!</small>
     </div>
 
@@ -73,7 +81,16 @@
           <span>Phòng</span> <b id="roomCode">----</b>
           <button id="btnCopy" class="mini">📋 Mời bạn</button>
         </div>
+        <div id="roomTitle"></div>
         <ul id="playerList"></ul>
+        <div id="lobbyOptions">
+          <label><input type="checkbox" id="optNoSkills" /> 🚫 Không dùng kỹ năng</label>
+          <label><input type="checkbox" id="optEqualStats" /> ⚖️ Mọi xe cùng chỉ số</label>
+        </div>
+        <label id="lobbyDurationRow" class="hidden">⏱ Thời gian trận
+          <select id="lobbyDuration"></select>
+        </label>
+        <button id="btnAddBot" class="mini hidden">🤖 Thêm bot</button>
         <div id="lobbyStatus"></div>
       </div>
       <div class="select-bottom">
@@ -96,10 +113,86 @@
             <input id="codeInput" inputmode="numeric" maxlength="4" placeholder="Mã phòng" autocomplete="off" />
             <button id="btnJoin" class="act alt">VÀO</button>
           </span>
+          <input id="pwInput" maxlength="12" placeholder="🔒 Mật khẩu phòng (nếu có)" autocomplete="off" />
+          <button id="btnRooms" class="act alt">📋 DANH SÁCH PHÒNG</button>
         </div>
         <div class="menu-actions hidden" id="lobbyActions">
           <button id="btnLobbyStart" class="act">BẮT ĐẦU ĐUA</button>
+          <button id="btnPassword" class="act alt hidden">🔒 Mật khẩu</button>
           <button id="btnLeave" class="act ghost">Rời phòng</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="createDialog" class="overlay hidden">
+      <div class="card">
+        <h2>Tạo phòng</h2>
+        <label class="field">Chế độ chơi
+          <select id="crMode"></select>
+        </label>
+        <label class="field">Thời tiết
+          <select id="crEnv"></select>
+        </label>
+        <label class="field">Tên phòng
+          <input id="crName" maxlength="20" placeholder="VD: Phòng của Hiếu" autocomplete="off" />
+        </label>
+        <label class="field">Mật khẩu (để trống = không đặt)
+          <input id="crPassword" maxlength="12" autocomplete="off" />
+        </label>
+        <label class="field">Số người tối đa (cả bot)
+          <select id="crMax"></select>
+        </label>
+        <label class="field" id="crDurationRow">Thời gian trận
+          <select id="crDuration"></select>
+        </label>
+        <label class="check"><input type="checkbox" id="crNoSkills" /> 🚫 Không dùng kỹ năng</label>
+        <label class="check"><input type="checkbox" id="crEqualStats" /> ⚖️ Tất cả xe cùng chỉ số</label>
+        <div class="fin-buttons">
+          <button id="btnCreateOk" class="act">TẠO PHÒNG</button>
+          <button id="btnCreateCancel" class="act ghost">Hủy</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="soloDialog" class="overlay hidden">
+      <div class="card">
+        <h2>Chơi đơn</h2>
+        <label class="field">Chế độ chơi
+          <select id="soMode"></select>
+        </label>
+        <label class="field">Thời tiết
+          <select id="soEnv"></select>
+        </label>
+        <div class="fin-buttons">
+          <button id="btnSoloOk" class="act">BẮT ĐẦU</button>
+          <button id="btnSoloCancel" class="act ghost">Hủy</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="botDialog" class="overlay hidden">
+      <div class="card">
+        <h2>🤖 Thêm bot</h2>
+        <label class="field">Tên bot
+          <input id="botName" maxlength="16" placeholder="VD: Bot Siêu Tốc" autocomplete="off" />
+        </label>
+        <label class="field">Độ khó
+          <select id="botLevel"></select>
+        </label>
+        <div class="fin-buttons">
+          <button id="btnBotOk" class="act">THÊM</button>
+          <button id="btnBotCancel" class="act ghost">Hủy</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="roomBrowser" class="hidden">
+      <div class="card">
+        <h2>Phòng đang mở</h2>
+        <div id="roomListBody"></div>
+        <div class="fin-buttons">
+          <button id="btnRoomsRefresh" class="act alt">↻ Làm mới</button>
+          <button id="btnRoomsClose" class="act ghost">Đóng</button>
         </div>
       </div>
     </div>

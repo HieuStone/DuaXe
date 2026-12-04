@@ -34,12 +34,13 @@ function hash(a: number, b: number) {
  * Điểm i có vật phẩm gì ở giờ trận `t` (null = đang trống). Chia theo từng đợt `WINDOW` giây, mỗi đợt mỗi điểm
  * có xác suất nhỏ xuất hiện — chỉ phụ thuộc giờ trận nên mọi máy thấy giống nhau, không cần đồng bộ mạng.
  */
-export function hazardAt(i: number, t: number): ItemKind | null {
+export function hazardAt(i: number, t: number, only?: ItemKind[]): ItemKind | null {
   if (t < START_DELAY) return null;
   const { slot } = hazardSlot(i, t);
   if (hash(i + 1, slot) >= APPEAR_CHANCE) return null;
-  let r = hash(i + 101, slot) * KIND_WEIGHTS.reduce((a, [, w]) => a + w, 0);
-  for (const [k, w] of KIND_WEIGHTS) {
+  const table = only ? KIND_WEIGHTS.filter(([k]) => only.includes(k)) : KIND_WEIGHTS;
+  let r = hash(i + 101, slot) * table.reduce((a, [, w]) => a + w, 0);
+  for (const [k, w] of table) {
     r -= w;
     if (r < 0) return k;
   }

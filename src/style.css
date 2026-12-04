@@ -1276,3 +1276,327 @@ body.selecting #skillSlot {
     font-size: 11px;
   }
 }
+
+#pwInput {
+  width: 190px;
+  text-align: center;
+}
+
+#roomBrowser {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 8, 30, 0.7);
+}
+
+#roomBrowser.hidden {
+  display: none;
+}
+
+#roomBrowser .card {
+  width: min(460px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  background: #2b1a5c;
+  color: #fff;
+  border-radius: 16px;
+  padding: 16px;
+  text-align: center;
+}
+
+#roomBrowser h2 {
+  margin: 0 0 10px;
+}
+
+#roomBrowser .empty {
+  opacity: 0.8;
+  padding: 18px 0;
+}
+
+.room-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.room-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.room-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.room-row .code {
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.room-row .info {
+  flex: 1;
+  font-size: 13px;
+  opacity: 0.9;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 8, 30, 0.7);
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay .card {
+  width: min(400px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+  background: #2b1a5c;
+  color: #fff;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.overlay h2 {
+  margin: 0 0 12px;
+  text-align: center;
+}
+
+.overlay .field {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.overlay .field input,
+.overlay .field select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+}
+
+.overlay .check {
+  display: block;
+  margin: 6px 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#lobbyOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  justify-content: center;
+  margin: 6px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#lobbyOptions label {
+  cursor: pointer;
+}
+
+#lobbyOptions input:disabled + span,
+#lobbyOptions label.ro {
+  opacity: 0.75;
+  cursor: default;
+}
+
+#roomTitle {
+  font-weight: 800;
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+#playerList .rm {
+  margin-left: 8px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ---- chế độ chiến đấu ---- */
+#fireSlot {
+  position: absolute;
+  top: max(236px, calc(env(safe-area-inset-top) + 226px));
+  left: max(12px, env(safe-area-inset-left));
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  border: 4px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 22, 50, 0.7);
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0;
+  font-size: 38px;
+  line-height: 1;
+  color: #fff;
+}
+
+#fireSlot.hidden {
+  display: none;
+}
+
+#fireSlot.ready {
+  border-color: #ff6a6a;
+  box-shadow: 0 0 16px 4px rgba(255, 90, 90, 0.7);
+}
+
+#fireSlot #fireAmmo {
+  position: absolute;
+  left: 6px;
+  bottom: 3px;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+#fireSlot .key {
+  position: absolute;
+  right: 5px;
+  bottom: 2px;
+  font-size: 12px;
+  font-weight: 900;
+  opacity: 0.8;
+}
+
+#hpBar {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  width: min(260px, 60vw);
+  height: 22px;
+  border: 3px solid #fff;
+  border-radius: 12px;
+  background: rgba(20, 22, 50, 0.7);
+  overflow: hidden;
+}
+
+#hpBar.hidden {
+  display: none;
+}
+
+#hpFill {
+  height: 100%;
+  width: 100%;
+  background: #7dff8a;
+  transition: width 0.15s;
+}
+
+#hpText {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
+
+#hitFlash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(255, 40, 60, 0.55));
+  transition: opacity 0.2s;
+  z-index: 30;
+}
+
+#hitFlash.on {
+  opacity: 1;
+  transition: none;
+}
+
+/* chế độ & thời tiết chỉ chọn trong popup / phòng chờ, không để ngoài menu */
+body:not(.in-lobby) #modeList,
+body:not(.in-lobby) #modeDesc,
+body:not(.in-lobby) #envList {
+  display: none;
+}
+
+#scoreboard {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 170px;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(20, 22, 50, 0.68);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+#scoreboard.hidden {
+  display: none;
+}
+
+#scoreboard .sb-title {
+  margin-bottom: 4px;
+  text-align: center;
+  font-weight: 900;
+}
+
+#scoreboard .sb-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+#scoreboard .sb-row.me {
+  color: #ffe14d;
+}
+
+#scoreboard .sb-row.dead {
+  opacity: 0.5;
+}
+
+#scoreboard .sb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  #scoreboard {
+    min-width: 130px;
+    font-size: 11px;
+  }
+}

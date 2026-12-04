@@ -1,4 +1,4 @@
-import type { ClientMsg, ServerMsg } from './protocol';
+import type { ClientMsg, RoomSummary, ServerMsg } from './protocol';
 
 /** Cổng mặc định của server game (server/index.ts) */
 const GAME_PORT = 2567;
@@ -67,6 +67,25 @@ export class NetClient {
       }
     }
     throw lastErr ?? new Error('connect failed');
+  }
+
+  /** Danh sách phòng đang mở (thử cùng địa chỉ trang web, rồi tới cổng 2567) */
+  async listRooms(): Promise<RoomSummary[]> {
+    const host = location.hostname || 'localhost';
+    const urls = [...new Set([...(location.host ? ['/api/rooms'] : []), `${location.protocol === 'https:' ? 'https' : 'http'}://${host}:${GAME_PORT}/api/rooms`])];
+    for (const url of urls) {
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 3500);
+        const res = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+        clearTimeout(timer);
+        const data = await res.json();
+        if (Array.isArray(data)) return data as RoomSummary[];
+      } catch {
+        /* thử địa chỉ tiếp theo */
+      }
+    }
+    throw new Error('rooms failed');
   }
 
   /** Kiểm tra server có đang chạy không (mở rồi đóng ngay) */

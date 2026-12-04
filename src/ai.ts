@@ -46,7 +46,7 @@ export class BotDriver implements Controls {
    * Lái trong đấu trường: đuổi theo (`chase`) hoặc chạy trốn khỏi (`flee`) một xe,
    * luôn tránh xa mép sàn.
    */
-  arena(dt: number, car: Car, cx: number, cz: number, radius: number, target: Car | null, flee: boolean) {
+  arena(dt: number, car: Car, cx: number, cz: number, radius: number, target: Car | null, flee: boolean, goal: { x: number; z: number } | null = null) {
     // kẹt tường/cột → lùi lại
     if (this.reverseTime > 0) {
       this.reverseTime -= dt;
@@ -71,7 +71,11 @@ export class BotDriver implements Controls {
       this.wanderX = cx + Math.cos(a) * d;
       this.wanderZ = cz + Math.sin(a) * d;
     }
-    if (target && !flee) {
+    if (goal) {
+      // có mục tiêu cố định (vd. hộp vũ khí)
+      tx = goal.x;
+      tz = goal.z;
+    } else if (target && !flee) {
       // nhắm hơi phía trước mục tiêu để húc trúng
       tx = target.pos.x + target.vel.x * 0.35;
       tz = target.pos.z + target.vel.z * 0.35;

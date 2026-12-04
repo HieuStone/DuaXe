@@ -57,6 +57,9 @@ export function statsFromRating(r: CarRating): CarStats {
   };
 }
 
+/** Chỉ số chuẩn khi bật "mọi xe cùng chỉ số" */
+export const EQUAL_STATS: CarStats = statsFromRating({ speed: 3, accel: 3, handling: 3, weight: 3 });
+
 /** Thời gian hiệu lực của các kỹ năng có thời lượng (giây) */
 export const GIANT_TIME = 5;
 export const GHOST_TIME = 4;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAR_RADIUS, type Car, type World } from './car';
+import { BATTLE_RADIUS, BattleMap } from './battlemap';
 
 /** Đấu trường nằm xa đường đua (ngoài tầm sương mù) */
 export const ARENA_CENTER = new THREE.Vector3(1400, 0, 0);
@@ -18,7 +19,7 @@ const PILLARS: [number, number, number][] = [
   [0, 0, 4],
 ];
 
-export type ArenaKind = 'sumo' | 'bomb';
+export type ArenaKind = 'sumo' | 'bomb' | 'battle';
 
 function ringTexture() {
   const c = document.createElement('canvas');
@@ -52,6 +53,8 @@ export class Arena implements World {
   private platform: THREE.Group;
   private walls: THREE.Group;
   private pillarGroup: THREE.Group;
+  /** bản đồ chiến đấu "Khu vui chơi" */
+  readonly battle = new BattleMap();
 
   constructor() {
     this.group.position.copy(ARENA_CENTER);
@@ -124,6 +127,7 @@ export class Arena implements World {
       this.pillarGroup.add(p, cap);
     }
     this.group.add(this.pillarGroup);
+    this.group.add(this.battle.group);
     this.setKind('sumo');
   }
 
@@ -131,7 +135,9 @@ export class Arena implements World {
     this.kind = kind;
     this.walls.visible = kind === 'bomb';
     this.pillarGroup.visible = kind === 'bomb';
-    this.setRadius(kind === 'bomb' ? BOMB_RADIUS : SUMO_RADIUS);
+    this.platform.visible = kind !== 'battle';
+    this.battle.group.visible = kind === 'battle';
+    this.setRadius(kind === 'bomb' ? BOMB_RADIUS : kind === 'battle' ? BATTLE_RADIUS : SUMO_RADIUS);
   }
 
   setRadius(r: number) {
@@ -156,7 +162,12 @@ export class Arena implements World {
     car.onIce = false;
   }
 
+  groundHeight(car: Car): number {
+    return this.kind === 'battle' ? this.battle.heightAt(car.pos.x - ARENA_CENTER.x, car.pos.z - ARENA_CENTER.z) : 0;
+  }
+
   constrain(car: Car) {
+    if (this.kind === 'battle') return this.battle.constrain(car, ARENA_CENTER);
     if (this.kind !== 'bomb') return; // sumo không có tường — rơi xuống nước!
     const dx = car.pos.x - ARENA_CENTER.x;
     const dz = car.pos.z - ARENA_CENTER.z;
@@ -183,6 +194,7 @@ export class Arena implements World {
 
   /** Vị trí xuất phát slot i trong n xe: xếp vòng tròn, quay mặt vào tâm */
   spawn(i: number, n: number): { pos: THREE.Vector3; heading: number } {
+    if (this.kind === 'battle') return this.battle.ringSpot((i / Math.max(1, n)) * Math.PI * 2 + 0.3, ARENA_CENTER);
     const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.3;
     const d = this.radius * 0.62;
     const pos = new THREE.Vector3(ARENA_CENTER.x + Math.cos(a) * d, 0, ARENA_CENTER.z + Math.sin(a) * d);
@@ -192,6 +204,7 @@ export class Arena implements World {
 
   /** Điểm hồi sinh ngẫu nhiên gần tâm */
   respawn(): { pos: THREE.Vector3; heading: number } {
+    if (this.kind === 'battle') return this.battle.ringSpot(Math.random() * Math.PI * 2, ARENA_CENTER);
     const a = Math.random() * Math.PI * 2;
     const d = Math.min(12, this.radius * 0.4);
     const pos = new THREE.Vector3(ARENA_CENTER.x + Math.cos(a) * d, 0, ARENA_CENTER.z + Math.sin(a) * d);
@@ -206,6 +219,26 @@ export class Arena implements World {
       out.push(new THREE.Vector3(ARENA_CENTER.x + Math.cos(a) * 27, 1.3, ARENA_CENTER.z + Math.sin(a) * 27));
     }
     return out;
+  }
+
+  /** Hộp bí ẩn của chế độ chiến đấu */
+  battleBoxPositions(): THREE.Vector3[] {
+    return this.battle.boxPositions(ARENA_CENTER);
+  }
+
+  /** Vật phẩm lá chắn / vỏ chuối của chế độ chiến đấu */
+  battleItemPositions(): THREE.Vector3[] {
+    return this.battle.itemSpots(ARENA_CENTER);
+  }
+
+  /** Vật cản chắn đạn / tia laze (toạ độ thế giới) */
+  bulletBlocked(x: number, z: number): boolean {
+    return this.battle.blocked(x - ARENA_CENTER.x, z - ARENA_CENTER.z);
+  }
+
+  /** Khoảng cách tới vật cản gần nhất theo tia (toạ độ thế giới) */
+  rayDistance(ox: number, oz: number, dx: number, dz: number, max: number): number {
+    return this.battle.ray(ox - ARENA_CENTER.x, oz - ARENA_CENTER.z, dx, dz, max);
   }
 
   pillars() {

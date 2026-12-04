@@ -17,9 +17,10 @@ Lệnh này chạy cùng lúc **web** (Vite, cổng 5173) và **server multiplay
 
 ### Chơi online
 
-1. Nhập tên, chọn tay đua, bấm **TẠO PHÒNG** để nhận mã 4 số.
-2. Bấm **📋 Mời bạn** để gửi link (`...?room=1234`), hoặc đọc mã cho bạn nhập rồi bấm **VÀO**.
-3. Chủ phòng 👑 bấm **BẮT ĐẦU ĐUA**. Tối đa 8 người mỗi phòng.
+1. Nhập tên, chọn tay đua, bấm **TẠO PHÒNG** → popup đặt **tên phòng**, **mật khẩu** (tuỳ chọn), **số người tối đa** (2–8, tính cả bot), tuỳ chọn **🚫 không dùng kỹ năng** và **⚖️ tất cả xe cùng chỉ số**. Xong nhận mã 4 số.
+2. Bấm **📋 Mời bạn** để gửi link (`...?room=1234`), hoặc đọc mã cho bạn nhập rồi bấm **VÀO** (nhập thêm mật khẩu nếu phòng có). Hoặc bấm **📋 DANH SÁCH PHÒNG** để chọn một phòng đang mở.
+3. Trong phòng chờ, chủ phòng 👑 có thể bật/tắt hai tuỳ chọn trên, đổi/bỏ mật khẩu, và bấm **🤖 Thêm bot** (nhập tên, chọn độ khó Dễ/Vừa/Khó; bấm ✕ để xoá). Bot do máy của chủ phòng điều khiển — chủ phòng thoát thì bot biến mất.
+4. Chủ phòng bấm **BẮT ĐẦU ĐUA**. Tối đa 8 người (cả bot) mỗi phòng.
 
 ### Không tạo được phòng?
 
@@ -48,7 +49,8 @@ npm start          # một server duy nhất phục vụ cả game lẫn multipl
 | Ga | ↑ / W | Nút ▲ GA bên phải. **Giữ 1 giây = khoá ga** 🔒 (thả tay xe vẫn chạy), chạm lại nút GA hoặc bấm ▼ LÙI để bỏ khoá |
 | Phanh / lùi | ↓ / S | Nút ▼ LÙI bên phải (đang chạy = phanh, đứng yên = lùi) |
 | Drift | Space / Shift | Nút DRIFT |
-| Bấm còi | H | Nút 📯 |
+| Bấm còi | E | Nút 📯 |
+| Bắn vũ khí (Chiến đấu) | K | Nút 🔫 |
 | Emoji | 1 – 6 | Nút 😀 |
 | Tắt/bật tiếng | M | Nút 🔊 |
 
@@ -74,6 +76,23 @@ Chọn ở menu (chơi đơn) hoặc trong phòng chờ (chủ phòng 👑 chọ
 | 🏁 | Đua xe | 3 vòng, ai về đích trước thắng |
 | 🤼 | Húc nhau | Đấu trường tròn trên mặt nước. Húc đối thủ rơi xuống, mỗi người 3 mạng. Sau 35 giây sàn thu nhỏ dần. Người trụ lại cuối cùng thắng. Ai chạm vào xe đối thủ lần cuối (trong vòng 4 giây trước khi xe đó rơi) được tính 1 lần hạ gục 💥, hiện trên màn hình và bảng kết quả |
 | 💣 | Bom chuyền tay | Người cầm bom (chạy nhanh hơn 18%) đâm vào ai thì bom chuyển sang người đó. Bom nổ trong tay ai thì người đó bị loại. Khiên 🛡️ chặn được bom |
+
+### 🔫 Chiến đấu
+
+Sân tròn rộng **Khu vui chơi** (cột kẹo, vòng xoay ngựa gỗ, 5 nhà đồ chơi, cầu trượt có bệ nhảy, cây cầu bắc qua sông, 2 đường hầm có mái, nhiều bức tường chắn đạn). Mọi xe cùng 100 máu, **chết hồi sinh sau 3 giây**. Hết giờ (3 / 5 / 10 phút, chọn khi tạo phòng hoặc trong phòng chờ) ai **hạ gục nhiều nhất** thắng, bằng nhau thì ít bị hạ hơn.
+
+Chạy qua **hộp bí ẩn ?** để nhận ngẫu nhiên 1 vũ khí gắn lên xe, bấm **K** (hoặc nút 🔫 trên điện thoại) để dùng:
+
+| | Vũ khí | Tác dụng |
+|---|---|---|
+| 🔫 | Súng | Bắn liền 3 viên, 8 sát thương mỗi viên (5 lượt) |
+| 🧨 | Lựu đạn | Ném vòng cung, nổ sau 1,5 giây, 38 sát thương lan 8,5m (3 quả) |
+| 🔦 | Súng laze | Tia thẳng tới vật cản gần nhất, 45 sát thương/giây trong 1,5 giây (2 lần) |
+| 💣 | Bom | Thả dưới chân, nổ sau 2 giây, 55 sát thương lan 9,5m (3 quả) |
+| 🚀 | Bazooka | Rocket bay thẳng nổ lan, 50 sát thương (2 quả) |
+| 🪓 | Rìu xoay | 2 lưỡi rìu xoay quanh xe 8 giây, tông trúng xe khác gây 14 sát thương mỗi lần chạm |
+
+Vụ nổ của mình chỉ gây một nửa sát thương lên chính mình. Khiên / bóng ma miễn sát thương. Bot cũng nhặt vũ khí và bắn. Bom chuyền tay cũng có giới hạn thời gian: hết giờ ai còn sống đều thắng.
 
 Test nhanh: `?bot&mode=sumo` hoặc `?bot&mode=bomb`.
 
@@ -114,4 +133,4 @@ Vật lý chạy bước cố định 1/120 giây và bản đồ sinh bằng se
 
 1. Thêm đường đua / đấu trường mới
 2. Thêm đường đua, còi xe, nhạc nền
-3. Bot lấp chỗ trống trong phòng online, chat nhanh bằng emoji
+3. Chat nhanh bằng emoji

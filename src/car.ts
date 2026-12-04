@@ -13,9 +13,10 @@ export interface World {
 }
 import { buildDriver, type Character, type DriverParts } from './characters';
 import {
-  GHOST_TIME, GIANT_TIME, RAM_TIME, SKILL_BOOST_TIME, SKILL_START_DELAY, SKILLS, statsFromRating,
+  EQUAL_STATS, GHOST_TIME, GIANT_TIME, RAM_TIME, SKILL_BOOST_TIME, SKILL_START_DELAY, SKILLS, statsFromRating,
   type CarStats, type SkillId,
 } from './skills';
+import { buildWeaponMesh, type WeaponKind } from './weapons';
 
 // ---- Thông số vật lý (chỉnh ở đây để đổi "cảm giác lái") ----
 export const MAX_SPEED = 38; // tốc độ tối đa (đã hạ từ 44 cho dễ kiểm soát)
@@ -170,10 +171,40 @@ export class Car {
     this.setCharacter(character);
   }
 
+  /** chiến đấu: vũ khí đang gắn trên xe (hiện mô hình phía trên xe) */
+  weapon: WeaponKind | null = null;
+  private weaponMesh: THREE.Group | null = null;
+
+  setWeapon(w: WeaponKind | null) {
+    if (w === this.weapon) return;
+    this.weapon = w;
+    if (this.weaponMesh) {
+      this.mesh.remove(this.weaponMesh);
+      this.weaponMesh = null;
+    }
+    if (w) {
+      this.weaponMesh = buildWeaponMesh(w);
+      this.weaponMesh.position.set(0, 1.5, 0.15);
+      this.mesh.add(this.weaponMesh);
+    }
+  }
+
+  /** true: mọi xe cùng chỉ số chuẩn (phòng online bật tuỳ chọn) */
+  equalStats = false;
+
+  applyStats() {
+    this.stats = this.equalStats ? EQUAL_STATS : statsFromRating(this.character.rating);
+  }
+
+  setEqualStats(on: boolean) {
+    this.equalStats = on;
+    this.applyStats();
+  }
+
   /** Dựng lại xe F1 + tay đua theo nhân vật đã chọn */
   setCharacter(ch: Character) {
     this.character = ch;
-    this.stats = statsFromRating(ch.rating);
+    this.applyStats();
     this.ghostShown = false;
     this.body.clear();
     this.wheels = [];
